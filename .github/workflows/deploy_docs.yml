@@ -128,7 +128,7 @@ jobs:
           retention-days: 7
 
 
-  deploy:
+  deploy-ghpages:
     runs-on: ubuntu-latest
     needs: build
     steps:
@@ -136,7 +136,7 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
-  deploy-lightshow:
+  deploy:
     runs-on: ubuntu-latest
     needs: build
     steps:
