@@ -102,5 +102,17 @@ Pick one of the panels below to learn more about it:
     <span class="panel-title">🔗 Chromalink Panel →</span>
     <img src="{{ '/assets/images/lightshow-lol-chromalink-duo-basic.png' | relative_url }}" class="panel-img">
   </a>
+  <a href="{{ site.baseurl }}{% link lightshow-lol/control-panels/community-browser.md %}" class="panel-link">
+    <span class="panel-title">🔗 Community Browser →</span>
+    <img src="{{ '/assets/images/lightshow-lol-community-browser.png' | relative_url }}" class="panel-img">
+  </a>
+  <a href="{{ site.baseurl }}{% link lightshow-lol/control-panels/help-about.md %}" class="panel-link">
+    <span class="panel-title">🔗 Help & About Panel →</span>
+    <img src="{{ '/assets/images/lightshow-lol-help-about.png' | relative_url }}" class="panel-img">
+  </a>
+  <a href="{{ site.baseurl }}{% link lightshow-lol/control-panels/layout.md %}" class="panel-link">
+    <span class="panel-title">🔗 Layout Panel →</span>
+    <img src="{{ '/assets/images/lightshow-lol-layout.png' | relative_url }}" class="panel-img">
+  </a>
 </div>
 
