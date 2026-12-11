@@ -34,7 +34,7 @@ install:
 	if ! $(ARDUINO_CLI) core list --config-file $(CONFIG_FILE) | grep -q '$(BOARD)' ; then \
 		$(ARDUINO_CLI) core install adafruit:samd@1.7.16 --config-file $(CONFIG_FILE) ; \
 	fi
-	$(ARDUINO_CLI) lib install "FastLED"
+	$(ARDUINO_CLI) lib install "FastLED@3.7.6"
 	wget https://raw.githubusercontent.com/microsoft/uf2/master/utils/uf2conv.py
 	wget https://raw.githubusercontent.com/microsoft/uf2/master/utils/uf2families.json
 	chmod +x uf2conv.py uf2families.json
