@@ -17,6 +17,9 @@ public:
   // whether serial is initialized
   static bool isConnected();
 
+  // whether the underlying connection is actually still alive
+  static bool isConnectedReal();
+
   // check for any serial connection or messages
   static bool checkSerial();
 
