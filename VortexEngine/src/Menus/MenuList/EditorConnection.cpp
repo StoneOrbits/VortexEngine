@@ -325,7 +325,10 @@ void EditorConnection_handleState(EditorConnection *self)
     if (Modes_numModes() == 0) {
       self->m_state = STATE_PULL_EACH_MODE_DONE;
     } else {
+      // backup the old mode index so we can return to it
       self->m_previousModeIndex = Modes_curModeIndex();
+      // switch to mode 0 to ensure we start at the beginning
+      Modes_setCurMode(0);
       self->m_state = STATE_PULL_EACH_MODE_SEND;
     }
     break;
