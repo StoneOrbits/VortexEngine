@@ -451,7 +451,10 @@ void EditorConnection_showEditor(EditorConnection *self)
 
 void EditorConnection_receiveData(EditorConnection *self)
 {
-  // read more data into the receive buffer
+  if (ByteStream_size(&self->m_receiveBuffer) >= 512) {
+    return;
+  }
+  // Otherwise, read more from Serial
   SerialComs_read(&self->m_receiveBuffer);
 }
 
