@@ -155,10 +155,10 @@ bool Storage::write(uint16_t slot, ByteStream &buffer)
 #else
   // open without truncating: the file holds every profile's data and only a
   // slot-sized region is rewritten, "w" would wipe all other profiles
-  FILE *f = fopen(STORAGE_FILENAME, "r+");
+  FILE *f = fopen(STORAGE_FILENAME, "r+b");
   if (!f) {
     // fresh file, nothing to preserve yet
-    f = fopen(STORAGE_FILENAME, "w+");
+    f = fopen(STORAGE_FILENAME, "w+b");
   }
   if (!f) {
     return false;
