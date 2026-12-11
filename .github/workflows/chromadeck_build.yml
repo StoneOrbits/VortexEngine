@@ -158,17 +158,48 @@ jobs:
           name: doxygen-docs-chromadeck
           path: docs/chromadeck
 
+  # deploys are opt-in, a push to this device branch only deploys when either:
+  #  - the newest commit message starts with [deploy <branch>], or
+  #  - the commit came from a PR that has the 'deploy' label
+  # the push trigger above only fires for the device branch, so this job is
+  # device agnostic and can be copied between device workflows as-is
   deploy:
     needs: [setup, test, embedded, wasm, docs]
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/chromadeck'
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
+      - name: Check for deploy request
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # passed through env so the message is never evaluated as script
+          HEAD_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          DEPLOY_TAG="[deploy ${GITHUB_REF_NAME}]"
+          if [[ "$HEAD_MSG" == "$DEPLOY_TAG"* ]]; then
+            echo "Deploy requested by commit message $DEPLOY_TAG"
+            echo "go=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          LABELS=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[].labels[].name')
+          if grep -qx "deploy" <<< "$LABELS"; then
+            echo "Deploy requested by PR label"
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No deploy requested (no $DEPLOY_TAG commit or 'deploy' PR label), skipping"
+          fi
       - uses: actions/checkout@v4
+        if: steps.gate.outputs.go == 'true'
       - uses: actions/download-artifact@v4
+        if: steps.gate.outputs.go == 'true'
         with:
           name: chromadeck-firmware-zip
           path: build
       - name: Rename and Deploy Firmware
+        if: steps.gate.outputs.go == 'true'
         run: |
           DEVICE_TYPE="chromadeck"
           VERSIONED_FILENAME="VortexEngine-${DEVICE_TYPE}-${{ needs.setup.outputs.vortex_version_number }}.zip"
