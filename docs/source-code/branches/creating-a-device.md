@@ -8,6 +8,9 @@ nav_order: 2
 
 # Creating New Devices
 
+{: .warning }
+This page is a work in progress. It is being written as a walkthrough of creating the Axon device, which isn't finished yet, so some steps may be incomplete or change.
+
 To create a new device for Vortex Engine, the first step is to start with a fully up-to-date master branch.
 
 The examples on this page use a device named **axon**.
@@ -41,6 +44,43 @@ This branch will then be used to perform all of the initial setup of the device,
 This allows workflows to be run on the new testing branch without deploying them to Vortex Community for archiving.
 
 The changes that make up this first setup are covered in [Creating the First Diff]({{ site.baseurl }}{% link source-code/branches/first-device-diff.md %}).
+
+## Basing a Device on Another Device
+
+{: .important }
+Every new device starts from master, even when it is very similar to an existing device. A device must never be branched from another device's branch.
+
+Devices can share a lot of changes, but each device branch should only have master in its history. Branching one device off another makes it inherit that device's history, tags and future changes, which makes reintegration and versioning much harder to follow.
+
+Instead, when a new device is close to an existing one, start from master as usual and re-apply the existing device's diff as the starting point. For example, **Infinity**, a new orbit that is very close to the Spark, would start like this:
+
+```
+git switch master
+git pull
+git switch -c infinity
+git push origin HEAD -u
+git switch -c daniel/infinity/initial-setup
+```
+
+Then apply Spark's changes against master, without its tests:
+
+```
+git diff origin/master...origin/spark -- . ':!VortexEngine/tests/' > spark.diff
+git apply --3way spark.diff
+```
+
+The three dots compare Spark against the point where it last took in master, so the diff only contains Spark's own changes. The `gendiffs.sh` script in `daniel/scripts_backup` generates diffs like this for every device at once, but it compares against master directly, so if master has changes Spark hasn't taken in yet, its diff will also undo them.
+
+{: .note }
+`git apply --3way` stages the changes it applies and marks any parts that don't apply cleanly as conflicts to resolve, the same as a merge.
+
+The result is just a starting point, and it becomes part of the device's single initial commit, described in [Creating the First Diff]({{ site.baseurl }}{% link source-code/branches/first-device-diff.md %}). From there:
+
+- **Rename the workflow that came with the diff**, so `spark_build.yml` becomes `infinity_build.yml`, and change everything in it that names Spark: the branch in the triggers, `BRANCH_SUFFIX`, the docs folder, the artifact names, and `DEVICE_TYPE` in the deploy step.
+- **Change the device-specific parts**, such as `VORTEX_NAME`, the Doxyfile `OUTPUT_DIRECTORY`, the LED layout, menus, and default modes.
+- **Re-record the tests** for the new device rather than copying the other device's.
+
+Because the diff is applied rather than merged, nothing ties the two devices together afterwards. A later change that both devices need is made to each branch separately; if it applies to every device, it belongs in master and gets reintegrated.
 
 ## Naming the Device
 

@@ -8,6 +8,9 @@ nav_order: 3
 
 # Creating the First Diff
 
+{: .warning }
+This page is a work in progress. It is being written as a walkthrough of creating the Axon device, which isn't finished yet, so some steps may be incomplete or change.
+
 To create the device after branching off the new device branch, the first thing to be applied should be a single commit containing all of the changes to set up this new device.
 
 The work can be done in more than one commit and then rebased and squashed into a single commit. The reason for having only a single commit to start is that it drives the version counting, and having multiple commits would cause the first version to be larger than 1.0.0, for example.
@@ -81,6 +84,8 @@ Refer to other similar devices for guidance on changing this file.
 
 You might need to add files like Bluetooth.cpp/h, as they aren't in the core.
 
+New hardware can mean entirely new systems too: Axon adds behaviour and accelerometer code (`src/Behaviours/` and the accel work) that no other device has yet.
+
 I think I will make an ESP base that all ESP devices can branch from in the future.
 
 ## Tests
@@ -109,3 +114,60 @@ That way there is only one initial commit for the device, which is important for
 ## Initial Version Tag
 
 The last step is setting the initial version tag for this new device, which is important.
+
+### How the Version Is Found
+
+Every build works out its version in the 'Determine Version and Build Number' step of the device's build YML:
+
+1. It lists every tag ending in the device's `BRANCH_SUFFIX`, for example `git tag --list "*a"` for axon.
+2. It takes the highest one, for example `1.5a`, which gives the major and minor version `1.5`.
+3. It counts the commits from that tag to the commit being built, which gives the build number.
+
+So the commit the tag is placed on is version `1.5.0`, the next commit is `1.5.1`, and so on. Until the device has a tag, its builds fall back to version `0.1.x`.
+
+### Choosing the Version
+
+Tags are `major.minor` followed by the branch suffix, with no build number.
+
+Chromadeck and Spark both started at the core's version at the time (`1.2c` and `1.2s`, when the core was `1.2`), so they lined up with every other device from their first build. Starting the new device at the latest core tag does the same; check it with:
+
+```
+git tag --list | grep -E '^[0-9]+\.[0-9]+$' | sort -V | tail -n1
+```
+
+{: .warning }
+Before tagging, make sure the suffix doesn't match any existing tag: `git tag --list "*a"` must print nothing. If it prints another device's tags, the two devices will read each other's versions.
+
+### Placing the Tag
+
+The tag goes on the device branch after the setup pull request has been merged into it, so the first commit on the official device branch is the `.0` build:
+
+```
+git switch axon
+git pull
+git tag 1.5a
+git push origin 1.5a
+```
+
+Pushing a tag doesn't start a build, and the build for the merge already ran before the tag existed, so it was versioned `0.1.x`. To get a correctly versioned first release:
+
+1. Merge the setup pull request **without** the `deploy` label.
+2. Push the tag as above.
+3. Add the `deploy` label to the merged pull request, then re-run the workflow run for the merge from the Actions page. The re-run fetches the tags again, so it builds and deploys `1.5.0`.
+
+See [Automated Builds and Deployment]({{ site.baseurl }}{% link source-code/building.md %}#automated-builds-and-deployment) for more on deploying.
+
+### Future Version Bumps
+
+When the minor version is increased later, every device is tagged at once with the `create_tags.sh` script from `daniel/scripts_backup`, and a tag placed on the wrong commit can be redone with `move_tags.sh`. Add the new device to both scripts so it gets tagged with the rest (see the next section).
+
+## After the Device Is Created
+
+Once the device branch exists, is tagged, and has deployed, a few things outside the device branch need to know about it:
+
+- **README:** add the device and its build badge to the README in the master branch.
+- **Vortex Community:** add the 512x512 icons for the Downloads page.
+- **Scripts:** the scripts in `daniel/scripts_backup` have hard-coded device lists, so add the new branch to `create_tags.sh`, `move_tags.sh`, `reintegrate_commit.sh`, `gendiffs.sh`, `rebase_all.sh`, `pullall.sh`, and `pushall.sh`, and to `reintegrate_as_branch.sh`.
+- **Doxygen docs:** on the `gh-pages` branch, add the device to `pull_branch_docs.sh`, to the `include` list in `docs/_config.yml`, and to the Doxygen links on the [Source Code]({{ site.baseurl }}{% link source-code/index.md %}) page.
+- **Device docs:** add a page for the device to the [Vortex Devices Section]({{ site.baseurl }}{% link vortex-devices/index.md %}).
+- **Reintegration:** from now on, the device is one of the branches that core changes are reintegrated into; see [Reintegrating Changes]({{ site.baseurl }}{% link source-code/branches/reintegrating-changes.md %}).
