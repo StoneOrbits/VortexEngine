@@ -245,6 +245,21 @@ void VortexEngine_runMainLogic()
 
   // the device is not locked, proceed with regular logic
 
+#if defined(VORTEX_LIB) && ENABLE_EDITOR_CONNECTION == 1
+  // check for serial before the menus run, if the editor connects then open the
+  // editor connection directly the same way the spark and chromadeck do. This
+  // only exists for VortexLib so the vortex tool's virtual serial device works,
+  // the duo itself never connects over serial
+  if (SerialComs_checkSerial()) {
+    if (Menus_curMenuID() != MENU_EDITOR_CONNECTION) {
+      // possible modes haven't been loaded yet
+      Modes_load();
+      // directly open the editor connection menu
+      Menus_openMenu(MENU_EDITOR_CONNECTION, false);
+    }
+  }
+#endif
+
   // if the button hasn't been released since turning on then there is custom logic
   if (Button_releaseCount(g_pButton) == 0) {
     if (!Modes_load()) {

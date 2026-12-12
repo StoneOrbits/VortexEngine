@@ -13,6 +13,9 @@ void SerialComs_cleanup();
 // whether serial is initialized
 bool SerialComs_isConnected();
 
+// whether the underlying connection is actually still alive
+bool SerialComs_isConnectedReal();
+
 // check for any serial connection or messages
 bool SerialComs_checkSerial();
 

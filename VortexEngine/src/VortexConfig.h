@@ -694,6 +694,16 @@
 #define VORTEX_SLIM 0
 #endif
 
+// the duo never connects to the editor over serial, but the vortex tool's
+// virtual serial device (VortexCLI --editor) does, so expose the editor
+// connection in desktop VortexLib builds. Not in wasm builds, adding the menu
+// would shift the MenuEntryID values that lightshow.lol sees, and not in slim
+// builds where serial is compiled out
+#if !defined(WASM) && VORTEX_SLIM == 0
+#undef ENABLE_EDITOR_CONNECTION
+#define ENABLE_EDITOR_CONNECTION 1
+#endif
+
 // VortexLib has plenty of memory and the editor/test framework juggle far
 // more modes and patterns at once so give the pools lots of room, heap
 // tracking limits the engine to the DEVICE_ sizes above
