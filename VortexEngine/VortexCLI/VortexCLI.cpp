@@ -304,9 +304,9 @@ static void print_usage(const char* program_name)
   fprintf(stderr, "                           editor can connect to it like a real USB device. Creates a pty and\n");
   fprintf(stderr, "                           auto-bridges it to a USB serial port with socat so the browser's\n");
   fprintf(stderr, "                           Web Serial can enumerate it as a real COM port. With no hardware\n");
-    fprintf(stderr, "                           present it synthesizes one in the kernel (needs sudo once per boot).\n");
-    fprintf(stderr, "                           When no output option is given this implies --silent.\n");
-    fprintf(stderr, "                           All serial traffic is echoed to the console as [TX]/[RX].\n");
+  fprintf(stderr, "                           present it synthesizes one in the kernel (needs sudo once per boot).\n");
+  fprintf(stderr, "                           When no output option is given this implies --silent.\n");
+  fprintf(stderr, "                           All serial traffic is echoed to the console as [TX]/[RX].\n");
   fprintf(stderr, "\n");
   fprintf(stderr, "Other Options:\n");
   fprintf(stderr, "  -V, --version            Display the engine version number\n");
