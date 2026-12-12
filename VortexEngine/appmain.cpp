@@ -2,9 +2,6 @@
 
 int main()
 {
-  VortexEngine::init();
-  for (;;) {
-    VortexEngine::tick();
-  }
+  VortexEngine_init();
   return 0;
 }

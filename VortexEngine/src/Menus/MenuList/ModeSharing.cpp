@@ -1,196 +1,244 @@
 #include "ModeSharing.h"
+#include "../Menus.h"
 
+#include "../../VortexEngine.h"
 #include "../../Serial/ByteStream.h"
 #include "../../Serial/Serial.h"
 #include "../../Time/TimeControl.h"
 #include "../../Time/Timings.h"
-#include "../../Wireless/IRReceiver.h"
+#include "../../Wireless/VLReceiver.h"
 #include "../../Wireless/VLSender.h"
-#include "../../Wireless/IRSender.h"
+#include "../../Patterns/Pattern.h"
 #include "../../Buttons/Button.h"
 #include "../../Modes/Modes.h"
 #include "../../Modes/Mode.h"
 #include "../../Leds/Leds.h"
 #include "../../Log/Log.h"
+#include "../../Memory/Memory.h"
 
-ModeSharing::ModeSharing(const RGBColor &col, bool advanced) :
-  Menu(col, advanced),
-  m_sharingMode(ModeShareState::SHARE_RECEIVE),
-  m_timeOutStartTime(0)
+static void ModeSharing_onLedSelectedHook(void *self);
+static void ModeSharing_destroyHook(void *self);
+static bool ModeSharing_initHook(void *self);
+static MenuAction ModeSharing_runHook(void *self);
+static void ModeSharing_onShortClickHook(void *self);
+static void ModeSharing_onLongClickHook(void *self);
+
+const MenuVtable ModeSharing_vtable = {
+  ModeSharing_initHook,
+  ModeSharing_runHook,
+  ModeSharing_onLedSelectedHook,
+  ModeSharing_onShortClickHook,
+  ModeSharing_onLongClickHook,
+  NULL,
+  ModeSharing_destroyHook,
+};
+
+ModeSharing *ModeSharing_new(const RGBColor *col, bool advanced)
 {
+  ModeSharing *self = (ModeSharing *)Menus_allocMenu();
+  if (!self) {
+    return NULL;
+  }
+  Menu_initBase(&self->m_base, &ModeSharing_vtable);
+  RGBColor_setRGB(&self->m_base.m_menuColor, col);
+  self->m_base.m_advanced = advanced;
+  self->m_sharingMode = SHARE_SEND_RECEIVE;
+  self->m_timeOutStartTime = 0;
+  self->m_lastPercentChange = 0;
+  self->m_lastPercent = 0;
+  return self;
 }
 
-ModeSharing::~ModeSharing()
+void ModeSharing_destroy(ModeSharing *self)
 {
+  VLReceiver_endReceiving();
+  VortexEngine_toggleForceSleep(true);
+  Menu_baseDestroy(&self->m_base);
 }
 
-bool ModeSharing::init()
+bool ModeSharing_init(ModeSharing *self)
 {
-  if (!Menu::init()) {
+  Menu *menu = &self->m_base;
+  if (!Menu_baseInit(menu)) {
     return false;
   }
   // skip led selection
-  m_ledSelected = true;
+  if (!menu->m_advanced) {
+    // skip led selection
+    menu->m_ledSelected = true;
+  }
   // start on receive because it's the more responsive of the two
   // the odds of opening receive and then accidentally receiving
   // a mode that is being broadcast nearby is completely unlikely
-  beginReceivingIR();
+  VLReceiver_beginReceiving();
+  // turn off force sleep while using modesharing
+  VortexEngine_toggleForceSleep(false);
   DEBUG_LOG("Entering Mode Sharing");
   return true;
 }
 
-Menu::MenuAction ModeSharing::run()
+MenuAction ModeSharing_run(ModeSharing *self)
 {
-  MenuAction result = Menu::run();
+  Menu *menu = &self->m_base;
+  MenuAction result = Menu_runBase(menu);
   if (result != MENU_CONTINUE) {
     return result;
   }
-  switch (m_sharingMode) {
-  case ModeShareState::SHARE_SEND_IR:
-    // render the 'send mode' lights
-    showSendModeIR();
-    // continue sending any data as long as there is more to send
-    continueSendingIR();
-    break;
-  case ModeShareState::SHARE_SEND_VL:
-    // render the 'send mode' lights
-    showSendModeVL();
-    // continue sending any data as long as there is more to send
-    continueSendingVL();
-    break;
-  case ModeShareState::SHARE_RECEIVE:
-    // render the 'receive mode' lights
-    showReceiveMode();
-    // load any modes that are received
-    receiveModeIR();
-    break;
+  if (self->m_sharingMode == SHARE_EXIT) {
+    Menu_showExit(menu);
+    return MENU_CONTINUE;
   }
+  // if the button is held for at least a long click, then continuously send
+  if (Button_isPressed(g_pButton) && Button_holdDuration(g_pButton) >= CLICK_THRESHOLD) {
+    // exit is handled above so the only two options are normal or legacy
+    if (self->m_sharingMode == SHARE_SEND_RECEIVE) {
+      // send normal
+      VLSender_send(&menu->m_previewMode);
+    } else {
+      // send legacy
+      VLSender_sendLegacy(&menu->m_previewMode);
+    }
+  }
+  // render the 'receive mode' lights whether legacy or not
+  ModeSharing_showReceiveMode(self);
+  ModeSharing_receiveMode(self);
   return MENU_CONTINUE;
 }
 
-// handlers for clicks
-void ModeSharing::onShortClick()
+void ModeSharing_onLedSelected(ModeSharing *self)
 {
-  switch (m_sharingMode) {
-  case ModeShareState::SHARE_RECEIVE:
-    // click while on receive -> end receive, start sending
-    IRReceiver::endReceiving();
-    beginSendingIR();
-    DEBUG_LOG("Switched to send mode");
+  Menu *menu = &self->m_base;
+  // if we selected leds that implies advanced mode
+  if (menu->m_targetLeds == MAP_LED(LED_1)) {
+    // if we selected the top led then simply swap the two patterns
+    // so that the top led is sent first -- if the receiver is receiving
+    // into one slot then it will only use the first pattern to do so
+    Mode_swapPatterns(&menu->m_previewMode, LED_0, LED_1);
+  }
+}
+
+// handlers for clicks
+void ModeSharing_onShortClick(ModeSharing *self)
+{
+  if (Button_holdDuration(g_pButton) >= CLICK_THRESHOLD) {
+    return;
+  }
+  switch (self->m_sharingMode) {
+  case SHARE_SEND_RECEIVE:
+    // stop receiving, send the mode, go back to receiving
+    VLReceiver_setLegacyReceiver(true);
+    self->m_sharingMode = SHARE_SEND_RECEIVE_LEGACY;
+    break;
+  case SHARE_SEND_RECEIVE_LEGACY:
+    VLReceiver_setLegacyReceiver(false);
+    self->m_sharingMode = SHARE_EXIT;
+    break;
+  case SHARE_EXIT:
+    self->m_sharingMode = SHARE_SEND_RECEIVE;
     break;
   default:
     break;
   }
-  Leds::clearAll();
+  Leds_clearAll();
 }
 
-void ModeSharing::onLongClick()
+void ModeSharing_onLongClick(ModeSharing *self)
 {
-  Modes::updateCurMode(&m_previewMode);
-  leaveMenu(true);
-}
-
-void ModeSharing::beginSendingVL()
-{
-  VLSender::send(Modes::curMode());
-  beginReceivingIR();
-}
-
-void ModeSharing::beginSendingIR()
-{
-  // if the sender is sending then cannot start again
-  if (IRSender::isSending()) {
-    ERROR_LOG("Cannot begin sending, sender is busy");
-    return;
-  }
-  m_sharingMode = ModeShareState::SHARE_SEND_IR;
-  // initialize it with the current mode data
-  IRSender::loadMode(Modes::curMode());
-  // send the first chunk of data, leave if we're done
-  if (!IRSender::send()) {
-    // when send has completed, stores time that last action was completed to calculate interval between sends
-    beginReceivingIR();
+  if (self->m_sharingMode == SHARE_EXIT) {
+    Menu_leaveMenu(&self->m_base, false);
   }
 }
 
-void ModeSharing::continueSendingVL()
+void ModeSharing_receiveMode(ModeSharing *self)
 {
-  // if the sender isn't sending then nothing to do
-  VLSender::send(Modes::curMode());
-  // when send has completed, stores time that last action was completed to calculate interval between sends
-  beginReceivingIR();
-}
-
-void ModeSharing::continueSendingIR()
-{
-  // if the sender isn't sending then nothing to do
-  if (!IRSender::isSending()) {
-    return;
-  }
-  if (!IRSender::send()) {
-    // when send has completed, stores time that last action was completed to calculate interval between sends
-    beginReceivingIR();
-  }
-}
-
-void ModeSharing::beginReceivingIR()
-{
-  m_sharingMode = ModeShareState::SHARE_RECEIVE;
-  IRReceiver::beginReceiving();
-}
-
-void ModeSharing::receiveModeIR()
-{
+  Menu *menu = &self->m_base;
+  uint32_t now = Time_getCurtime();
   // if reveiving new data set our last data time
-  if (IRReceiver::onNewData()) {
-    m_timeOutStartTime = Time::getCurtime();
+  if (VLReceiver_onNewData()) {
+    self->m_timeOutStartTime = now;
     // if our last data was more than time out duration reset the recveiver
-  } else if (m_timeOutStartTime > 0 && (m_timeOutStartTime + MAX_TIMEOUT_DURATION) < Time::getCurtime()) {
-    IRReceiver::resetIRState();
-    m_timeOutStartTime = 0;
+  } else if (self->m_timeOutStartTime > 0 && (self->m_timeOutStartTime + MAX_TIMEOUT_DURATION) < now) {
+    VLReceiver_resetVLState();
+    self->m_timeOutStartTime = 0;
     return;
   }
-  // check if the IRReceiver has a full packet available
-  if (!IRReceiver::dataReady()) {
+  // check if the VLReceiver has a full packet available
+  if (!VLReceiver_dataReady()) {
+    uint8_t percent = VLReceiver_percentReceived();
+    if (percent != self->m_lastPercent) {
+      self->m_lastPercent = percent;
+      self->m_lastPercentChange = now;
+    }
     // nothing available yet
     return;
   }
   DEBUG_LOG("Mode ready to receive! Receiving...");
-  // receive the IR mode into the current mode
-  if (!IRReceiver::receiveMode(&m_previewMode)) {
+  // receive the VL mode into the current mode
+  if (!VLReceiver_receiveMode(&menu->m_previewMode)) {
     ERROR_LOG("Failed to receive mode");
     return;
   }
-  DEBUG_LOGF("Success receiving mode: %u", m_previewMode.getPatternID());
-  if (!m_advanced) {
-    Modes::updateCurMode(&m_previewMode);
-    // leave menu and save settings, even if the mode was the same whatever
-    leaveMenu(true);
-  }
-}
-
-void ModeSharing::showSendModeVL()
-{
-  // show a dim color when not sending
-  Leds::clearAll();
-}
-
-void ModeSharing::showSendModeIR()
-{
-  // show a dim color when not sending
-  Leds::clearAll();
-}
-
-void ModeSharing::showReceiveMode()
-{
-  if (IRReceiver::isReceiving()) {
-    // using uint32_t to avoid overflow, the result should be within 10 to 255
-    Leds::setAll(RGBColor(0, IRReceiver::percentReceived(), 0));
-  } else {
-    if (m_advanced) {
-      m_previewMode.play();
-    } else {
-      Leds::setAll(RGB_WHITE0);
+  DEBUG_LOGF("Success receiving mode: %u", Mode_getPatternID(&menu->m_previewMode, LED_ANY));
+  if (menu->m_advanced && menu->m_targetLeds != MAP_LED_ALL) {
+    LedPos target = ledmapGetFirstLed(menu->m_targetLeds);
+    LedPos other = LED_1;
+    // if the user picked the top led to copy into then swap the patterns
+    // in the incoming mode so the 0th pattern is on the top led
+    if (target == LED_1) {
+      other = LED_0;
+      Mode_swapPatterns(&menu->m_previewMode, LED_0, LED_1);
     }
+    Mode_copyPatternFrom(&menu->m_previewMode, Modes_curMode(), other, other);
   }
+  Modes_updateCurMode(&menu->m_previewMode);
+  // leave menu and save settings, even if the mode was the same whatever
+  Menu_leaveMenu(menu, true);
+}
+
+void ModeSharing_showReceiveMode(ModeSharing *self)
+{
+  // if the receiver is actively receiving right now then
+  if (VLReceiver_isReceiving()) {
+    uint32_t diff = (Time_getCurtime() - self->m_lastPercentChange);
+    // this generates the red flash when the receiver hasn't received something for
+    // some amount of time, 100 is just arbitray idk if it could be a better value
+    if (diff > 100) {
+      Leds_setIndex(LED_0, RGB_RED3);
+    } else {
+      Leds_setIndex(LED_0, RGBColor_makeRGB(0, VLReceiver_percentReceived(), 0));
+    }
+    Leds_clearIndex(LED_1);
+  } else {
+    Leds_setAll((self->m_sharingMode == SHARE_SEND_RECEIVE) ? RGBColor_fromU32(0x000F05) : RGB_WHITE0);
+  }
+}
+
+static void ModeSharing_onLedSelectedHook(void *self)
+{
+  ModeSharing_onLedSelected((ModeSharing *)self);
+}
+
+static void ModeSharing_onShortClickHook(void *self)
+{
+  ModeSharing_onShortClick((ModeSharing *)self);
+}
+
+static void ModeSharing_onLongClickHook(void *self)
+{
+  ModeSharing_onLongClick((ModeSharing *)self);
+}
+
+static bool ModeSharing_initHook(void *self)
+{
+  return ModeSharing_init((ModeSharing *)self);
+}
+
+static MenuAction ModeSharing_runHook(void *self)
+{
+  return ModeSharing_run((ModeSharing *)self);
+}
+
+static void ModeSharing_destroyHook(void *self)
+{
+  ModeSharing_destroy((ModeSharing *)self);
 }

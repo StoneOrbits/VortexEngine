@@ -38,7 +38,7 @@
 
 // the engine flavour, this should change for each device/flavour
 // of the engine that branches off from the main indefinitely
-#define VORTEX_NAME "Core"
+#define VORTEX_NAME "Duo"
 
 // the full name of this build for ex:
 //    Vortex Engine v1.0 'Igneous' (built Tue Jan 31 19:03:55 2023)
@@ -50,7 +50,7 @@
 // This disabled multi-led patterns and compression because the
 // multi-led patterns take up too much space and the compression
 // uses too much stack space to run on smaller devices
-#define VORTEX_SLIM           0
+#define VORTEX_SLIM           1
 
 // ===================================================================
 //  Numeric Configurations
@@ -59,7 +59,7 @@
 //
 // How long the button must be held to trigger menu selection and
 // begin blinking the first menu color
-#define MENU_TRIGGER_TIME     1000
+#define MENU_TRIGGER_TIME     500
 
 // Short Click Threshold (in milliseconds)
 //
@@ -140,7 +140,7 @@
 // Leave Advanced Color Select Clicks
 //
 // The number of consecutive clicks required to exit the advanced color select menu
-#define LEAVE_ADV_COL_SELECT_CLICKS 5
+#define LEAVE_ADV_COL_SELECT_CLICKS 8
 
 // Color delete threshold (in milliseconds)
 //
@@ -179,7 +179,7 @@
 //
 // The starting default global brightness if there is no savefile
 // present The maximum value is 255
-#define DEFAULT_BRIGHTNESS    185
+#define DEFAULT_BRIGHTNESS    255
 
 // Max Modes
 //
@@ -197,7 +197,7 @@
 // This should not be set to 0, it should be a specific maximum for
 // each separate device
 //
-#define MAX_MODES             13
+#define MAX_MODES             9
 
 // Default Tickrate in Ticks Per Second (TPS)
 //
@@ -237,6 +237,43 @@
 // so this number doesn't actually do anything in production.
 // Mostly for catching leaks or high memory usage in development.
 #define MAX_MEMORY            8000
+
+// Memory Pools
+//
+// The engine never allocates memory while running, all of the objects
+// that come and go at runtime are carved out of fixed block pools which
+// are allocated once at startup. Fixed blocks can never fragment memory,
+// the only failure is running out of blocks so these are the maximum
+// number of each object that can exist at the same time.
+//
+// Patterns: two leds worth for the current mode and the menu preview
+// mode, plus one spare for a temporary pattern
+#define DEVICE_PATTERN_POOL_SIZE   5
+#define PATTERN_POOL_SIZE          DEVICE_PATTERN_POOL_SIZE
+// Instantiated modes: the current mode and one more being serialized
+#define DEVICE_MODE_POOL_SIZE      2
+#define MODE_POOL_SIZE             DEVICE_MODE_POOL_SIZE
+// Mode links: one for each mode in the mode list
+#define DEVICE_MODELINK_POOL_SIZE  MAX_MODES
+#define MODELINK_POOL_SIZE         DEVICE_MODELINK_POOL_SIZE
+// Menus: only one menu is ever open at a time
+#define DEVICE_MENU_POOL_SIZE      1
+#define MENU_POOL_SIZE             DEVICE_MENU_POOL_SIZE
+// ByteStreams: the data of every ByteStream lives in one arena, this holds
+// the serialized form of every mode plus any temporary buffers used for
+// saving, loading and transferring modes. On the device the arena is all
+// of the free ram between the static data and the stack (where the heap
+// would be) and it always leaves this many bytes free below the stack
+// pointer, this is the same as the default malloc margin. Elsewhere the
+// arena is a fixed size buffer of BYTESTREAM_ARENA_SIZE bytes.
+#define BYTESTREAM_STACK_MARGIN 32
+// The margin alone is not enough because an allocation made while the stack
+// is shallow can be overrun when the stack later grows deeper (for example
+// saving all modes after receiving one), so the arena also never grows into
+// this many bytes at the top of ram. This must cover the deepest stack the
+// engine ever reaches, which is about 260 bytes.
+#define BYTESTREAM_STACK_RESERVE 300
+#define BYTESTREAM_ARENA_SIZE 640
 
 // Log Level
 //
@@ -290,7 +327,7 @@
 // This is the amount of time in ms for the IR receiver to wait
 // before reseting itself in the case that communication gets
 // interrupted.
-#define IR_RECEIVER_TIMEOUT_DURATION 2000
+#define IR_RECEIVER_TIMEOUT_DURATION 500
 
 // IR Sender Wait Duration (ms)
 //
@@ -344,8 +381,8 @@
 //
 // Whether to enable the Infrared system as a whole. This is for mode
 // transferring with IR peripherals
-#define IR_ENABLE_SENDER      1
-#define IR_ENABLE_RECEIVER    1
+#define IR_ENABLE_SENDER      0
+#define IR_ENABLE_RECEIVER    0
 
 // Visible Light Enable
 //
@@ -365,13 +402,34 @@
 // it will allocate space permanently for the new brush and never free it
 #define DEBUG_ALLOCATIONS     0
 
-// CPP Memory Operators
+// Heap Tracking
 //
-// Uses custom/drop-in replacements for new/delete to support C++ memory
-// operators in embedded environments where they aren't normally available.
-// Turn this off if the framework/hardware being targetted offers new/delete
-// and enable it if new/delete are unavailable.
-#define CPP_MEMORY_OPERATORS  1
+// Only for the desktop vortexlib build, this tracks the memory the engine
+// uses in the ByteStream arena and the memory pools at the size it really has
+// on the attiny3217. This makes it possible to see how close the device gets
+// to running out of memory, and with the device limits set (see --max-heap in
+// the cli) to fail allocations where the device would.
+//
+// There are no limits by default so nothing changes unless they are set.
+//
+// This is off by default, build the cli with 'make HEAP_TRACKING=1' to turn
+// it on (make clean first, the objects aren't rebuilt when it changes)
+#ifndef HEAP_TRACKING
+#define HEAP_TRACKING         0
+#endif
+#if HEAP_TRACKING == 1 && (!defined(VORTEX_LIB) || defined(WASM))
+#error "HEAP_TRACKING is only supported in the desktop vortexlib build"
+#endif
+
+// Heap Tracking Device Arena Size
+//
+// The ByteStream arena on the attiny3217 is all of the ram between the end of
+// the globals and the stack reserve (BYTESTREAM_STACK_RESERVE), heap tracking
+// limits the arena to this with --max-heap=device. The 3217 has 2048 bytes of
+// ram, this is the data + bss of the duo build which includes the memory
+// pools, update it when that changes (avr-size vortex.elf).
+#define HEAP_TRACKING_DEVICE_GLOBALS 928
+#define HEAP_TRACKING_DEVICE_SIZE (2048 - HEAP_TRACKING_DEVICE_GLOBALS - BYTESTREAM_STACK_RESERVE)
 
 // Variable Tickrate
 //
@@ -404,7 +462,7 @@
 // Turn on the editor connection, some devices are capable of connecting to
 // the pc-based editor, this controls whether the engine exposes the purple
 // editor connection menu or not
-#define ENABLE_EDITOR_CONNECTION 1
+#define ENABLE_EDITOR_CONNECTION 0
 
 // Compression Test
 //
@@ -443,6 +501,14 @@
 //
 //  See the below header for all of the available color constants
 #include "Colors/ColorConstants.h"
+
+// static_assert spelling that works in both C11 and C++11, the sources
+// are being converted to C but headers are shared during the transition
+#if defined(__cplusplus)
+#define STATIC_ASSERT(cond, msg) static_assert(cond, msg)
+#else
+#define STATIC_ASSERT(cond, msg) _Static_assert(cond, msg)
+#endif
 
 // Randomizer Menu Color
 #define RGB_MENU_RANDOMIZER         RGB_WHITE1
@@ -584,23 +650,20 @@
 // get the global brightness of the device
 #define EDITOR_VERB_GET_GLOBAL_BRIGHTNESS "M"
 
-// set the global brightness of the chromalinked duo
-#define EDITOR_VERB_SET_CHROMA_BRIGHTNESS "N"
-
 // ===================================================================
 //  Manually Configured Sizes
 //
 //  These are the various storage space constants of the vortex device
 
 // maximum size of a mode here
-#define MAX_MODE_SIZE 512
+#define MAX_MODE_SIZE 76
 
 // the number of storage slots for modes, add 1 for the header
 #define NUM_MODE_SLOTS (MAX_MODES + 1)
 
-// the space available for storing modes, we can't make this too big
-// otherwise we will have trouble loading it into memory
-#define STORAGE_SIZE (MAX_MODE_SIZE * NUM_MODE_SLOTS)
+// the space available for storing modes, this is a bit inaccurate on the duo
+// because the eeprom is also used but that isn't reflected here
+#define STORAGE_SIZE 0x200
 
 // ===================================================================
 //  Test Framework configurations
@@ -624,8 +687,36 @@
 #endif
 
 #ifdef VORTEX_LIB
+// VORTEX_LIB_SLIM keeps the slim engine of the device, for example the heap
+// test uses it so the engine uses memory exactly like the device does
+#ifndef VORTEX_LIB_SLIM
 #undef VORTEX_SLIM
 #define VORTEX_SLIM 0
+#endif
+
+// the duo never connects to the editor over serial, but the vortex tool's
+// virtual serial device (VortexCLI --editor) does, so expose the editor
+// connection in desktop VortexLib builds. Not in wasm builds, adding the menu
+// would shift the MenuEntryID values that lightshow.lol sees, and not in slim
+// builds where serial is compiled out
+#if !defined(WASM) && VORTEX_SLIM == 0
+#undef ENABLE_EDITOR_CONNECTION
+#define ENABLE_EDITOR_CONNECTION 1
+#endif
+
+// VortexLib has plenty of memory and the editor/test framework juggle far
+// more modes and patterns at once so give the pools lots of room, heap
+// tracking limits the engine to the DEVICE_ sizes above
+#undef PATTERN_POOL_SIZE
+#define PATTERN_POOL_SIZE     128
+#undef MODE_POOL_SIZE
+#define MODE_POOL_SIZE        16
+#undef MODELINK_POOL_SIZE
+#define MODELINK_POOL_SIZE    128
+#undef MENU_POOL_SIZE
+#define MENU_POOL_SIZE        2
+#undef BYTESTREAM_ARENA_SIZE
+#define BYTESTREAM_ARENA_SIZE (256 * 1024)
 
 // The test framework needs brighter menu colors can't really see them on the screen
 #undef RGB_MENU_RANDOMIZER
@@ -642,10 +733,6 @@
 #define RGB_MENU_PATTERN_SELECT     RGB_BLUE4
 #define RGB_MENU_BRIGHTNESS_SELECT  RGB_YELLOW4
 #define RGB_MENU_FACTORY_RESET      RGB_RED4
-
-// vortex lib doesn't need custom memory operators for cpp
-#undef CPP_MEMORY_OPERATORS
-#define CPP_MEMORY_OPERATORS  0
 
 #endif // ifdef VORTEX_LIB
 
