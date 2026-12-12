@@ -37,7 +37,29 @@ void SerialComs::cleanup()
 
 bool SerialComs::isConnected()
 {
+#ifdef VORTEX_LIB
+  // if the real connection is lost then reset the cached connected state so
+  // that the connection can be detected again the next time it comes back.
+  // virtual serial devices rely on this so they can re-greet the editor when
+  // a new client plugs in.
+  if (!isConnectedReal()) {
+    m_serialConnected = false;
+    return false;
+  }
+#endif
   return m_serialConnected;
+}
+
+bool SerialComs::isConnectedReal()
+{
+#ifdef VORTEX_LIB
+  // under VORTEX_LIB the 'real' connection state is provided by the callbacks
+  // so a virtual serial device can simulate a device being plugged/unplugged
+  return m_engine.vortexLib().vcallbacks()->serialConnectedReal();
+#else
+  // implement device connection detection here
+  return true;
+#endif
 }
 
 // check for any serial connection or messages
