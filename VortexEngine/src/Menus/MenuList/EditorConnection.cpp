@@ -18,6 +18,24 @@
 
 #include <string.h>
 
+// The desktop library isn't a real device, it's a meta-device that runs with
+// whatever led count it's given, so when it greets the editor it identifies as
+// the device that has that many leds. This way something like the vortex tool's
+// virtual serial device shows up in the editor as the device it's emulating.
+// The counts must match the ledCount of each device in lightshow.lol's devices.json
+static const char *deviceNameForLedCount(uint8_t ledCount)
+{
+  switch (ledCount) {
+  case 2:  return "Duo";
+  case 3:  return "Handle";
+  case 6:  return "Spark";
+  case 10: return "Gloves";
+  case 20: return "Chromadeck";
+  case 28: return "Orbit";
+  default: return VORTEX_NAME;
+  }
+}
+
 EditorConnection::EditorConnection(VortexEngine &engine, const RGBColor &col, bool advanced) :
   Menu(engine, col, advanced),
   m_state(STATE_DISCONNECTED),
@@ -162,8 +180,10 @@ void EditorConnection::handleState()
   // -------------------------------
   //  Send Greeting
   case STATE_GREETING:
-    // send the hello greeting with our version number and build time
-    writeData(EDITOR_VERB_GREETING);
+    // send the hello greeting with our version number and build time, the
+    // name is picked at runtime based on the led count, see above
+    m_engine.serial().write(EDITOR_VERB_GREETING_PREFIX "Vortex Engine v" VORTEX_VERSION " '%s' (built " __TIMESTAMP__ ")" EDITOR_VERB_GREETING_POSTFIX,
+      deviceNameForLedCount(m_engine.leds().ledCount()));
     m_state = STATE_IDLE;
     break;
 

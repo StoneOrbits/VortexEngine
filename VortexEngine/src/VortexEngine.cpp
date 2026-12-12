@@ -170,6 +170,21 @@ void VortexEngine::runMainLogic()
   // the current tick
   uint32_t now = m_time.getCurtime();
 
+#if !defined(WASM) && ENABLE_EDITOR_CONNECTION == 1
+  // check for serial first before main menus run, if the editor connects then
+  // open the editor connection directly the same way the spark and chromadeck
+  // do. This lets the vortex tool's virtual serial device (VortexCLI --editor)
+  // connect, the wasm build used by lightshow.lol never connects over serial
+  if (m_serial.checkSerial()) {
+    if (m_menus.curMenuID() != MENU_EDITOR_CONNECTION) {
+      // possible modes haven't been loaded yet
+      m_modes.load();
+      // directly open the editor connection menu
+      m_menus.openMenu(MENU_EDITOR_CONNECTION);
+    }
+  }
+#endif
+
   // load modes if necessary
   if (!m_engine.modes().load()) {
     // don't do anything if modes couldn't load
