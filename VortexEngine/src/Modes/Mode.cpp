@@ -27,7 +27,7 @@
 #define MODE_LED_ANY (MODE_LED_COUNT + 3)
 
 // MAP_LED(LED_ALL) but for the cur mode
-#define MAP_MODE_LED_ALL (LedMap)((2 << (LED_COUNT - 1)) - 1)
+#define MAP_MODE_LED_ALL LedMap::fromRange(0, (uint32_t)LED_COUNT - 1)
 
 // for internal reference to the led count
 Mode::Mode(VortexEngine &engine, uint8_t numLeds) :
@@ -155,7 +155,7 @@ void Mode::play()
 bool Mode::saveToBuffer(ByteStream &modeBuffer, uint8_t numLeds) const
 {
   // serialize the engine version into the modes buffer
-  m_engine.serializeVersion(modeBuffer);
+  m_engine.serializeVersion(modeBuffer, numLeds ? numLeds : MODE_LED_COUNT);
   // serialize all mode data into the modeBuffer
   serialize(modeBuffer, numLeds);
   DEBUG_LOGF("Serialized mode, uncompressed size: %u", modeBuffer.size());
@@ -228,8 +228,13 @@ bool Mode::serialize(ByteStream &buffer, uint8_t numLeds) const
   // if there are any sparse singles (spaces) then we need to
   // serialize an led map of which singles are set
   if (flags & MODE_FLAG_SPARSE_SINGLES) {
-    if (!buffer.serialize32((uint32_t)getSingleLedMap())) {
-      return false;
+    // the map is one 32bit word per 32 leds, so modes with 32 or fewer leds
+    // produce exactly the same data as before maps grew past 32 bits
+    LedMap map = getSingleLedMap();
+    for (uint32_t i = 0; i < ledmapSerialWords(numLeds); ++i) {
+      if (!buffer.serialize32((i < LEDMAP_WORDS) ? map.words[i] : 0)) {
+        return false;
+      }
     }
   }
   // then iterate each single led and serialize it
@@ -303,10 +308,18 @@ bool Mode::unserialize(ByteStream &buffer)
     return true;
   }
   // is there an led map to unserialize? if not default to all
-  LedMap map = (1 << ledCount) - 1;
+  LedMap map = LedMap::fromRange(0, (uint32_t)ledCount - 1);
   if (flags & MODE_FLAG_SPARSE_SINGLES) {
-    if (!buffer.unserialize32((uint32_t *)&map)) {
-      return false;
+    // one 32bit word per 32 leds of the incoming mode (see serialize)
+    map = MAP_LED_NONE;
+    for (uint32_t i = 0; i < ledmapSerialWords(ledCount); ++i) {
+      uint32_t word = 0;
+      if (!buffer.unserialize32(&word)) {
+        return false;
+      }
+      if (i < LEDMAP_WORDS) {
+        map.words[i] = word;
+      }
     }
   }
   // unserialize all singleled patterns into their positions
@@ -782,7 +795,7 @@ bool Mode::hasSameSingleLed() const
 bool Mode::hasSparseSingleLed() const
 {
   LedMap map = getSingleLedMap();
-  if (map == MAP_MODE_LED_ALL || map == 0) {
+  if (map == MAP_MODE_LED_ALL || map.isEmpty()) {
     return false;
   }
   // if anything else is set it's sparse
@@ -808,7 +821,7 @@ bool Mode::isEmpty() const
 
 LedMap Mode::getSingleLedMap() const
 {
-  LedMap map = 0;
+  LedMap map;
   for (LedPos pos = LED_FIRST; pos < MODE_LED_COUNT; pos++) {
     if (m_singlePats[pos]) {
       m_engine.leds().ledmapSetLed(map, pos);
@@ -1005,7 +1018,7 @@ void Mode::test()
 
   // Test getSingleLedMap with no single-led patterns
   Mode modeNoSingleLedTest;
-  assert(modeNoSingleLedTest.getSingleLedMap() == 0);
+  assert(modeNoSingleLedTest.getSingleLedMap().isEmpty());
   INFO_LOG("Test getSingleLedMap with no single-led patterns passed.\n");
 
   // Test getSingleLedMap with all single-led patterns
@@ -1015,7 +1028,7 @@ void Mode::test()
   INFO_LOG("Test getSingleLedMap with all single-led patterns passed.\n");
 
   // Test getSingleLedMap with sparse single-led patterns
-  assert(modeSparseTest.getSingleLedMap() == (1 << LED_3 | 1 << LED_5 | 1 << LED_7));
+  assert(modeSparseTest.getSingleLedMap() == (MAP_LED(LED_3) | MAP_LED(LED_5) | MAP_LED(LED_7)));
   INFO_LOG("Test getSingleLedMap with sparse single-led patterns passed.\n");
 
   // Test isMultiLed with only multi-led pattern

@@ -200,6 +200,7 @@ VortexCLI::VortexCLI() :
   m_bridgeScanTick(0),
   m_gadgetAttempted(false),
   m_gadgetReady(false),
+  m_usingVirtualGadget(false),
   m_bridgeDevice(),
   m_hostConnected(false),
   m_hostCheckTick(0),

@@ -42,7 +42,9 @@ public:
   void runMainLogic();
 
   // serialize the version number to a byte stream
-  bool serializeVersion(ByteStream &stream);
+  // the savefile major version for data holding the given number of leds
+  static uint8_t versionMajorFor(uint8_t numLeds);
+  bool serializeVersion(ByteStream &stream, uint8_t numLeds);
   bool checkVersion(uint8_t major, uint8_t minor);
 
   // get the current mode

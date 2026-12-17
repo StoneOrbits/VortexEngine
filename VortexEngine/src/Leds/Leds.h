@@ -28,28 +28,28 @@
 #define ledToPair(pos) (Pair)((uint32_t)pos / 2)
 
 // various macros for mapping leds to an LedMap
-#define MAP_LED(led) (LedMap)((uint64_t)1 << led)
+#define MAP_LED(led) LedMap::fromLed((uint32_t)(led))
 #define MAP_PAIR_EVEN(pair) MAP_LED(pairEven(pair))
 #define MAP_PAIR_ODD(pair) MAP_LED(pairOdd(pair))
 #define MAP_PAIR(pair) (MAP_PAIR_EVEN(pair) | MAP_PAIR_ODD(pair))
 
 // check if a map is purely just 1 led or not
-#define MAP_IS_ONE_LED(map) (map && !(map & (map-1)))
+#define MAP_IS_ONE_LED(map) ((map).count() == 1)
 
 // foreach led macro (only iterates singles)
 #define MAP_FOREACH_LED(map) for (LedPos pos = m_engine.leds().ledmapGetFirstLed(map); pos != LED_COUNT; pos = m_engine.leds().ledmapGetNextLed(map, pos))
 
-// bitmap of all pairs (basically LED_COUNT bits)
-#define MAP_LED_ALL (LedMap)((2 << (LED_COUNT - 1)) - 1)
+// bitmap of all leds (LED_COUNT bits)
+#define MAP_LED_ALL LedMap::fromRange(0, (uint32_t)LED_COUNT - 1)
 
 // blank map
-#define MAP_LED_NONE 0
+#define MAP_LED_NONE LedMap()
 
-#define MAP_INVERSE(map) ((~map) & MAP_LED_ALL)
+#define MAP_INVERSE(map) ((~(map)) & MAP_LED_ALL)
 
 // macro for all evens and odds
-#define MAP_PAIR_EVENS (((1 << LED_COUNT) - 1) & 0x55555555)
-#define MAP_PAIR_ODDS (((1 << LED_COUNT) - 1) & 0xAAAAAAAA)
+#define MAP_PAIR_EVENS LedMap::fromStep(2, 0, LED_COUNT)
+#define MAP_PAIR_ODDS LedMap::fromStep(2, 1, LED_COUNT)
 
 // Some preset bitmaps for pair groupings
 #define MAP_PAIR_ODD_EVENS (MAP_PAIR_EVEN(PAIR_0) | MAP_PAIR_EVEN(PAIR_2) | MAP_PAIR_EVEN(PAIR_4))
@@ -81,9 +81,149 @@ typedef uint8_t Pair;
 #define PAIR_LAST PAIR_4
 #define PAIR_COUNT (Pair)(PAIR_LAST + 1)
 
+// The most leds the library can be given. LedPos is a uint8_t and the special
+// positions (multi, all single, any) sit just past the led count so they must
+// fit in it too.
+#define LEDMAP_MAX_LEDS 252
+
 // LedMap is a bitmap of leds, used for expressing whether to turn certain leds on
-// or off with a single integer
-typedef uint64_t LedMap;
+// or off with a single value.
+//
+// This used to be a uint64_t, but some devices (the Infinity) have more than
+// 64 leds and the map must also hold the special positions just past the led
+// count, so it is a fixed array of 32bit words big enough for any led count
+// the library can be given, with the bitwise operators implemented on top.
+// It matches the LedMap of the device builds, which size it to their led count.
+#define LEDMAP_BITS (LEDMAP_MAX_LEDS + 4)
+#define LEDMAP_WORDS ((LEDMAP_BITS + 31) / 32)
+
+struct LedMap
+{
+  uint32_t words[LEDMAP_WORDS];
+
+  LedMap() : words{} {}
+
+  // a map from a raw bitfield of the lowest 64 leds, explicit so that an
+  // LedPos can't accidentally be used as an LedMap
+  explicit LedMap(uint64_t lowBits) : words{}
+  {
+    words[0] = (uint32_t)lowBits;
+    words[1] = (uint32_t)(lowBits >> 32);
+  }
+
+  // a map with only the given led set
+  static LedMap fromLed(uint32_t pos)
+  {
+    LedMap map;
+    map.set(pos);
+    return map;
+  }
+
+  // a map with leds [first, last] set
+  static LedMap fromRange(uint32_t first, uint32_t last)
+  {
+    LedMap map;
+    for (uint32_t pos = first; pos <= last && pos < LEDMAP_BITS; ++pos) {
+      map.set(pos);
+    }
+    return map;
+  }
+
+  // a map of every Nth led starting at an offset, within [0, count)
+  static LedMap fromStep(uint32_t step, uint32_t offset, uint32_t count)
+  {
+    LedMap map;
+    for (uint32_t pos = offset; step && pos < count; pos += step) {
+      map.set(pos);
+    }
+    return map;
+  }
+
+  bool check(uint32_t pos) const
+  {
+    return pos < LEDMAP_BITS && (words[pos / 32] & ((uint32_t)1 << (pos % 32))) != 0;
+  }
+  void set(uint32_t pos)
+  {
+    if (pos < LEDMAP_BITS) words[pos / 32] |= ((uint32_t)1 << (pos % 32));
+  }
+  void clear(uint32_t pos)
+  {
+    if (pos < LEDMAP_BITS) words[pos / 32] &= ~((uint32_t)1 << (pos % 32));
+  }
+
+  bool isEmpty() const
+  {
+    for (uint32_t i = 0; i < LEDMAP_WORDS; ++i) {
+      if (words[i]) return false;
+    }
+    return true;
+  }
+
+  uint32_t count() const
+  {
+    uint32_t total = 0;
+    for (uint32_t i = 0; i < LEDMAP_WORDS; ++i) {
+      for (uint32_t w = words[i]; w; w &= (w - 1)) {
+        ++total;
+      }
+    }
+    return total;
+  }
+
+  // the lowest 64 leds as a raw bitfield
+  uint64_t lowBits() const
+  {
+    return (uint64_t)words[0] | ((uint64_t)words[1] << 32);
+  }
+
+  explicit operator bool() const { return !isEmpty(); }
+
+  bool operator==(const LedMap &other) const
+  {
+    for (uint32_t i = 0; i < LEDMAP_WORDS; ++i) {
+      if (words[i] != other.words[i]) return false;
+    }
+    return true;
+  }
+  bool operator!=(const LedMap &other) const { return !(*this == other); }
+
+  LedMap operator|(const LedMap &other) const
+  {
+    LedMap out;
+    for (uint32_t i = 0; i < LEDMAP_WORDS; ++i) out.words[i] = words[i] | other.words[i];
+    return out;
+  }
+  LedMap operator&(const LedMap &other) const
+  {
+    LedMap out;
+    for (uint32_t i = 0; i < LEDMAP_WORDS; ++i) out.words[i] = words[i] & other.words[i];
+    return out;
+  }
+  LedMap operator^(const LedMap &other) const
+  {
+    LedMap out;
+    for (uint32_t i = 0; i < LEDMAP_WORDS; ++i) out.words[i] = words[i] ^ other.words[i];
+    return out;
+  }
+  LedMap operator~() const
+  {
+    LedMap out;
+    for (uint32_t i = 0; i < LEDMAP_WORDS; ++i) out.words[i] = ~words[i];
+    return out;
+  }
+  LedMap &operator|=(const LedMap &other) { return *this = (*this | other); }
+  LedMap &operator&=(const LedMap &other) { return *this = (*this & other); }
+  LedMap &operator^=(const LedMap &other) { return *this = (*this ^ other); }
+};
+
+// the number of 32bit words used to serialize a sparse led map for a mode with
+// the given number of leds. Modes with 32 or fewer leds use one word, which is
+// the same data as before maps grew past 32 bits, so their saves are unchanged.
+inline uint32_t ledmapSerialWords(uint32_t numLeds)
+{
+  return numLeds ? ((numLeds + 31) / 32) : 1;
+}
 
 class VortexEngine;
 class LedStash;
@@ -201,7 +341,7 @@ public:
   // set a single led
   inline void ledmapSetLed(LedMap &map, LedPos pos)
   {
-    if (pos < ledCount()) map |= (1ull << pos);
+    if (pos < ledCount()) map.set(pos);
   }
   // set a single pair
   inline void ledmapSetPair(LedMap &map, Pair pair)
@@ -211,44 +351,37 @@ public:
   }
 
   // check if an led is set in the map
-  inline bool ledmapCheckLed(LedMap map, LedPos pos)
+  inline bool ledmapCheckLed(const LedMap &map, LedPos pos)
   {
-    return ((map & (1ull << pos)) != 0);
+    return map.check(pos);
   }
   // check if a pair is set in the map (both leds)
-  inline bool ledmapCheckPair(LedMap map, Pair pair)
+  inline bool ledmapCheckPair(const LedMap &map, Pair pair)
   {
     return ledmapCheckLed(map, pairEven(pair)) && ledmapCheckLed(map, pairOdd(pair));
   }
 
   // convert a map to the first Led position in the map
-  inline LedPos ledmapGetFirstLed(LedMap map)
+  inline LedPos ledmapGetFirstLed(const LedMap &map)
   {
     if (map == MAP_LED(ledMulti())) {
       return ledMulti();
     }
-    LedPos pos = LED_FIRST;
-    while (map && pos < ledCount()) {
-      if (map & 1) {
+    for (LedPos pos = LED_FIRST; pos < ledCount(); pos = (LedPos)(pos + 1)) {
+      if (map.check(pos)) {
         return pos;
       }
-      map >>= 1;
-      pos = (LedPos)(pos + 1);
     }
     return ledCount();
   }
 
   // given an led map and a position, find the next position in the map
-  inline LedPos ledmapGetNextLed(LedMap map, LedPos pos)
+  inline LedPos ledmapGetNextLed(const LedMap &map, LedPos pos)
   {
-    pos = (LedPos)(pos + 1);
-    map >>= pos;
-    while (map && pos < ledCount()) {
-      if (map & 1) {
+    for (pos = (LedPos)(pos + 1); pos < ledCount(); pos = (LedPos)(pos + 1)) {
+      if (map.check(pos)) {
         return pos;
       }
-      map >>= 1;
-      pos = (LedPos)(pos + 1);
     }
     return ledCount();
   }

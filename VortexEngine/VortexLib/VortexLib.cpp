@@ -123,6 +123,14 @@ Mode createMode(Vortex &vortex, PatternID pat, PatternArgs args, Colorset set)
   return newMode;
 }
 
+// LedMap is a struct of words now (some devices have more than 64 leds), so
+// javascript sets the menu target leds with a bitfield of the first 32 leds.
+// To target leds past 32 use clearMenuTargetLeds then addMenuTargetLeds.
+static void setMenuTargetLedsBits(Vortex &vortex, uint32_t bits)
+{
+  vortex.setMenuTargetLeds(LedMap((uint64_t)bits));
+}
+
 EMSCRIPTEN_BINDINGS(Vortex) {
   // vector<string>
   register_vector<std::string>("VectorString");
@@ -279,6 +287,55 @@ EMSCRIPTEN_BINDINGS(Vortex) {
     .value("PATTERN_SPLITSTROBIE", PatternID::PATTERN_SPLITSTROBIE)
     .value("PATTERN_BACKSTROBE", PatternID::PATTERN_BACKSTROBE)
     .value("PATTERN_VORTEX", PatternID::PATTERN_VORTEX)
+    .value("PATTERN_POV_ZIGZAG", PatternID::PATTERN_POV_ZIGZAG)
+    .value("PATTERN_POV_SINE", PatternID::PATTERN_POV_SINE)
+    .value("PATTERN_POV_HELIX", PatternID::PATTERN_POV_HELIX)
+    .value("PATTERN_POV_CHECKER", PatternID::PATTERN_POV_CHECKER)
+    .value("PATTERN_POV_DIAMONDS", PatternID::PATTERN_POV_DIAMONDS)
+    .value("PATTERN_POV_CHEVRONS", PatternID::PATTERN_POV_CHEVRONS)
+    .value("PATTERN_POV_HEARTS", PatternID::PATTERN_POV_HEARTS)
+    .value("PATTERN_POV_STARS", PatternID::PATTERN_POV_STARS)
+    .value("PATTERN_POV_BRICKS", PatternID::PATTERN_POV_BRICKS)
+    .value("PATTERN_POV_DIAGONALS", PatternID::PATTERN_POV_DIAGONALS)
+    .value("PATTERN_POV_EQUALIZER", PatternID::PATTERN_POV_EQUALIZER)
+    .value("PATTERN_POV_DOTS", PatternID::PATTERN_POV_DOTS)
+    .value("PATTERN_POV_TEXT", PatternID::PATTERN_POV_TEXT)
+    .value("PATTERN_POV_LADDER", PatternID::PATTERN_POV_LADDER)
+    .value("PATTERN_POV_STAIRS", PatternID::PATTERN_POV_STAIRS)
+    .value("PATTERN_POV_BUNTING", PatternID::PATTERN_POV_BUNTING)
+    .value("PATTERN_POV_SCALES", PatternID::PATTERN_POV_SCALES)
+    .value("PATTERN_POV_CROSSES", PatternID::PATTERN_POV_CROSSES)
+    .value("PATTERN_POV_NAVAJO", PatternID::PATTERN_POV_NAVAJO)
+    .value("PATTERN_POV_DAZZLER", PatternID::PATTERN_POV_DAZZLER)
+    .value("PATTERN_POV_ARROWS", PatternID::PATTERN_POV_ARROWS)
+    .value("PATTERN_POV_MESA", PatternID::PATTERN_POV_MESA)
+    .value("PATTERN_POV_LIGHTNING", PatternID::PATTERN_POV_LIGHTNING)
+    .value("PATTERN_POV_FEATHERS", PatternID::PATTERN_POV_FEATHERS)
+    .value("PATTERN_POV_GREEKKEY", PatternID::PATTERN_POV_GREEKKEY)
+    .value("PATTERN_POV_DENTILS", PatternID::PATTERN_POV_DENTILS)
+    .value("PATTERN_POV_EGGDART", PatternID::PATTERN_POV_EGGDART)
+    .value("PATTERN_POV_LAUREL", PatternID::PATTERN_POV_LAUREL)
+    .value("PATTERN_POV_COLUMNS", PatternID::PATTERN_POV_COLUMNS)
+    .value("PATTERN_POV_TEETH", PatternID::PATTERN_POV_TEETH)
+    .value("PATTERN_POV_SPIRALS", PatternID::PATTERN_POV_SPIRALS)
+    .value("PATTERN_POV_KENTE", PatternID::PATTERN_POV_KENTE)
+    .value("PATTERN_POV_MUDCLOTH", PatternID::PATTERN_POV_MUDCLOTH)
+    .value("PATTERN_POV_SHIELD", PatternID::PATTERN_POV_SHIELD)
+    .value("PATTERN_POV_TATTOO", PatternID::PATTERN_POV_TATTOO)
+    .value("PATTERN_POV_CROSSFIRE", PatternID::PATTERN_POV_CROSSFIRE)
+    .value("PATTERN_POV_HOURGLASS", PatternID::PATTERN_POV_HOURGLASS)
+    .value("PATTERN_POV_BEADWORK", PatternID::PATTERN_POV_BEADWORK)
+    .value("PATTERN_POV_TIPIS", PatternID::PATTERN_POV_TIPIS)
+    .value("PATTERN_POV_RATTLESNAKE", PatternID::PATTERN_POV_RATTLESNAKE)
+    .value("PATTERN_POV_STARQUILT", PatternID::PATTERN_POV_STARQUILT)
+    .value("PATTERN_POV_AMPHORA", PatternID::PATTERN_POV_AMPHORA)
+    .value("PATTERN_POV_PALMETTE", PatternID::PATTERN_POV_PALMETTE)
+    .value("PATTERN_POV_BATTLEMENT", PatternID::PATTERN_POV_BATTLEMENT)
+    .value("PATTERN_POV_GUILLOCHE", PatternID::PATTERN_POV_GUILLOCHE)
+    .value("PATTERN_POV_SHARKTEETH", PatternID::PATTERN_POV_SHARKTEETH)
+    .value("PATTERN_POV_SUN", PatternID::PATTERN_POV_SUN)
+    .value("PATTERN_POV_CHAIN", PatternID::PATTERN_POV_CHAIN)
+    .value("PATTERN_POV_BASKET", PatternID::PATTERN_POV_BASKET)
     .value("PATTERN_COUNT", PatternID::PATTERN_COUNT);
     // meta constants
     //.value("PATTERN_FIRST", PatternID::PATTERN_FIRST)
@@ -552,7 +609,7 @@ EMSCRIPTEN_BINDINGS(Vortex) {
     .function("openModeSharing", &Vortex::openModeSharing)
     .function("openEditorConnection", &Vortex::openEditorConnection)
     .function("clearMenuTargetLeds", &Vortex::clearMenuTargetLeds)
-    .function("setMenuTargetLeds", &Vortex::setMenuTargetLeds)
+    .function("setMenuTargetLeds", &setMenuTargetLedsBits)
     .function("addMenuTargetLeds", &Vortex::addMenuTargetLeds)
     .function("getModes", &Vortex::getModes)
     .function("setModes", &Vortex::setModes)
@@ -646,6 +703,18 @@ static const char *patternNames[PATTERN_COUNT] = {
   "dripmorph", "crossdops", "doublestrobe", "meteor", "sparkletrace",
   "vortexwipe", "warp", "warpworm", "snowball", "lighthouse", "pulsish",
   "fill", "bounce", "splitstrobie", "backstrobe", "vortex",
+  "pov_zigzag", "pov_sine", "pov_helix", "pov_checker", "pov_diamonds",
+  "pov_chevrons", "pov_hearts", "pov_stars", "pov_bricks", "pov_diagonals",
+  "pov_equalizer", "pov_dots", "pov_text", "pov_ladder", "pov_stairs",
+  "pov_bunting", "pov_scales", "pov_crosses",
+  "pov_navajo", "pov_dazzler", "pov_arrows", "pov_mesa", "pov_lightning",
+  "pov_feathers", "pov_greekkey", "pov_dentils", "pov_eggdart", "pov_laurel",
+  "pov_columns", "pov_teeth", "pov_spirals", "pov_kente", "pov_mudcloth",
+  "pov_shield", "pov_tattoo",
+  "pov_crossfire", "pov_hourglass", "pov_beadwork", "pov_tipis",
+  "pov_rattlesnake", "pov_starquilt", "pov_amphora", "pov_palmette",
+  "pov_battlement", "pov_guilloche", "pov_sharkteeth", "pov_sun",
+  "pov_chain", "pov_basket",
 };
 
 #ifdef _WIN32
@@ -1211,7 +1280,7 @@ void Vortex::addMenuTargetLeds(LedPos pos)
     return;
   }
   LedMap curMap = cur->getTargetLeds();
-  cur->setTargetLeds((LedMap)(curMap | MAP_LED(pos)));
+  cur->setTargetLeds(curMap | MAP_LED(pos));
 }
 
 bool Vortex::getModes(ByteStream &outStream)
@@ -2087,6 +2156,8 @@ Mode *Vortex::modeFromJson(const json &modeJson)
 
   // Extract and set singlePatterns
   if (modeJson.contains("single_pats") && modeJson["single_pats"].is_array()) {
+    // each entry is the pattern of the led at that position, a null entry is
+    // an led with no pattern (a sparse mode) so it still moves to the next led
     LedPos pos = LED_FIRST;
     for (const json &patJson : modeJson["single_pats"]) {
       if (patJson.is_object()) {
@@ -2095,10 +2166,11 @@ Mode *Vortex::modeFromJson(const json &modeJson)
           PatternArgs args;
           pattern->getArgs(args);
           Colorset set = pattern->getColorset();
-          mode->setPattern(pattern->getPatternID(), pos++, &args, &set);
+          mode->setPattern(pattern->getPatternID(), pos, &args, &set);
           delete pattern;
         }
       }
+      ++pos;
     }
   }
 
@@ -2251,7 +2323,7 @@ json Vortex::saveToJson()
 {
   json saveJson;
 
-  saveJson["version_major"] = static_cast<uint8_t>(VORTEX_VERSION_MAJOR);
+  saveJson["version_major"] = VortexEngine::versionMajorFor(m_engine.leds().ledCount());
   saveJson["version_minor"] = static_cast<uint8_t>(VORTEX_VERSION_MINOR);
   saveJson["version_build"] = static_cast<uint8_t>(VORTEX_BUILD_NUMBER);
   saveJson["global_flags"] = m_engine.modes().globalFlags();
