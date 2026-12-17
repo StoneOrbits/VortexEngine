@@ -36,9 +36,14 @@ uint8_t Accelerometer::m_address = 0;
 bool Accelerometer::m_initialized = false;
 Accelerometer::Sample Accelerometer::m_lastSample = { 0,0,0 };
 
+// whether the gravity estimate has been seeded with a real sample yet
+static bool s_gravSeeded = false;
+
+// gravity estimate in mg, starts as 1g straight down but is replaced by the
+// first real sample so the device doesn't report motion while it settles
 float Accelerometer::m_gravX = 0.0f;
 float Accelerometer::m_gravY = 0.0f;
-float Accelerometer::m_gravZ = 1.0f;
+float Accelerometer::m_gravZ = 1000.0f;
 
 float Accelerometer::m_linX = 0.0f;
 float Accelerometer::m_linY = 0.0f;
@@ -116,9 +121,14 @@ bool Accelerometer::setRange(uint8_t g)
 void Accelerometer::cleanup()
 {
 #ifdef VORTEX_EMBEDDED
-  writeReg(REG_CTRL1, 0x00);
+  // only power down the sensor if it was actually found, otherwise m_address
+  // is 0 which is the i2c general call address
+  if (m_initialized) {
+    writeReg(REG_CTRL1, 0x00);
+  }
 #endif
   m_initialized = false;
+  s_gravSeeded = false;
 }
 
 // SAMPLE FUNCTION
@@ -167,15 +177,29 @@ bool Accelerometer::sample()
 // Update function to sample the sensor and calculate the values for this tick
 bool Accelerometer::update()
 {
-  // attempt to sample the sensor each update, but it may fail sometimes
+  // attempt to sample the sensor each update, new data only arrives at the
+  // sensor's data rate (100hz) which is much slower than the engine ticks, so
+  // only run the filters when there is a new sample. Otherwise the filters
+  // would be fed the same sample many times and their timing would depend on
+  // the engine tickrate instead of the sample rate
   // TODO: Create sampling rate constant to allow configuring sample rate
-  sample();
+  if (!sample()) {
+    return false;
+  }
 
-#ifdef VORTEX_EMBEDDED
   // Convert to float
   float fx = (float)m_lastSample.x_mg;
   float fy = (float)m_lastSample.y_mg;
   float fz = (float)m_lastSample.z_mg;
+
+  // seed the gravity estimate with the first real sample so there is no
+  // false burst of motion at startup while the estimate converges
+  if (!s_gravSeeded) {
+    m_gravX = fx;
+    m_gravY = fy;
+    m_gravZ = fz;
+    s_gravSeeded = true;
+  }
 
   // Direction vector
   float mag = sqrtf(fx * fx + fy * fy + fz * fz);
@@ -190,7 +214,8 @@ bool Accelerometer::update()
     m_dirZ = 0.0f;
   }
 
-  // Gravity estimation (low-pass)
+  // Gravity estimation (low-pass), per sample at 100hz this has a time
+  // constant of about half a second
   const float alpha = 0.98f;
   m_gravX = m_gravX * alpha + fx * (1.0f - alpha);
   m_gravY = m_gravY * alpha + fy * (1.0f - alpha);
@@ -207,7 +232,7 @@ bool Accelerometer::update()
   if (m_normalized > 1.0f) m_normalized = 1.0f;
   m_curved = m_normalized * m_normalized;
 
-  // Low-pass filter
+  // Low-pass filter, per sample at 100hz this settles in about 70ms
   m_filtered = m_filtered * 0.85f + m_curved * 0.15f;
 
   // Tilt calculation
@@ -224,7 +249,6 @@ bool Accelerometer::update()
     m_pitch = 0.0f;
     m_tilt = 0.0f;
   }
-#endif
   return true;
 }
 

@@ -1,6 +1,10 @@
 .PHONY: all install build upload clean compute_version update-index core-list
 
-ARDUINO_CLI = ./bin/arduino-cli --verbose
+# use the arduino-cli that 'make install' put in ./bin (like on the CI runner)
+# otherwise the one on the PATH. The shell resolves this when each command runs
+# so it still finds one that 'make install' downloads partway through
+ARDUINO_CLI_BIN = $$(if [ -x ./bin/arduino-cli ]; then echo ./bin/arduino-cli; else echo arduino-cli; fi)
+ARDUINO_CLI = $(ARDUINO_CLI_BIN) --verbose
 
 # Match your local Arduino build options exactly
 BOARD = esp32:esp32:XIAO_ESP32C3:CDCOnBoot=default,PartitionScheme=default,CPUFreq=160,FlashMode=qio,FlashFreq=80,FlashSize=4M,UploadSpeed=921600,DebugLevel=none,EraseFlash=none
@@ -8,7 +12,9 @@ BOARD = esp32:esp32:XIAO_ESP32C3:CDCOnBoot=default,PartitionScheme=default,CPUFr
 # Pin esp32 core to match local
 ESP32_CORE_VERSION = 3.0.4
 
-PORT = COMx # Replace 'x' with the appropriate COM port number
+# the serial port to upload to, by default the first connected esp32 that
+# arduino-cli finds, override with: make upload PORT=/dev/ttyACM0
+PORT ?= $(shell $(ARDUINO_CLI_BIN) board list 2>/dev/null | awk '/esp32/ { print $$1; exit }')
 PROJECT_NAME = VortexEngine/VortexEngine.ino
 BUILD_PATH = build
 CONFIG_FILE = $(HOME)/.arduino15/arduino-cli.yaml
@@ -59,8 +65,13 @@ build: compute_version
 		--build-property compiler.c.extra_flags="$(DEFINES)"
 	@echo "== Success building Axon v$(VORTEX_VERSION_NUMBER) =="
 
+# uploads what 'make build' put in the build path
 upload:
-	$(ARDUINO_CLI) upload -p "$(PORT)" --fqbn "$(BOARD)" "$(PROJECT_NAME)" --config-file "$(CONFIG_FILE)"
+	$(eval PORT := $(PORT))
+	@if [ -z "$(PORT)" ]; then echo "No esp32 found, plug it in or pass PORT=/dev/ttyACM0" ; exit 1 ; fi
+	@if [ ! -d "$(BUILD_PATH)" ]; then echo "Nothing built yet, run 'make build' first" ; exit 1 ; fi
+	@echo "Uploading to $(PORT)..."
+	$(ARDUINO_CLI) upload -p "$(PORT)" --fqbn "$(BOARD)" --input-dir "$(BUILD_PATH)" --config-file "$(CONFIG_FILE)"
 
 core-list:
 	$(ARDUINO_CLI) core list

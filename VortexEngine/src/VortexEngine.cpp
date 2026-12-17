@@ -94,8 +94,10 @@ bool VortexEngine::init()
   }
 #if ACCELEROMETER_ENABLE == 1
   if (!Accelerometer::init()) {
+    // keep going without it, a missing or faulty sensor shouldn't stop the
+    // rest of the device from initializing. Accelerometer::available() will
+    // be false and the motion values stay at rest
     DEBUG_LOG("Accelerometer failed to initialize");
-    return false;
   }
   if (!Behaviours::init()) {
     DEBUG_LOG("Behaviours failed to initialize");
