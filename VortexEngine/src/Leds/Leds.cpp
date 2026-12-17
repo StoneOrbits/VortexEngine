@@ -283,6 +283,10 @@ void Leds::setLedCount(uint8_t leds)
   if (!m_ledCount) {
     m_ledCount = 1;
   }
+  // the led maps can't address more than this
+  if (m_ledCount > LEDMAP_MAX_LEDS) {
+    m_ledCount = LEDMAP_MAX_LEDS;
+  }
   m_ledColors.resize(m_ledCount);
   clearAll();
 #ifdef VORTEX_LIB

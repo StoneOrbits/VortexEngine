@@ -219,10 +219,20 @@ void VortexEngine::runMainLogic()
   m_modes.play();
 }
 
-bool VortexEngine::serializeVersion(ByteStream &stream)
+uint8_t VortexEngine::versionMajorFor(uint8_t numLeds)
+{
+  // data for more leds than older engines can read uses the wide major version
+  // so that they reject it instead of misreading it
+  if (numLeds > VORTEX_VERSION_LEGACY_MAX_LEDS) {
+    return (uint8_t)VORTEX_VERSION_MAJOR_WIDE;
+  }
+  return (uint8_t)VORTEX_VERSION_MAJOR;
+}
+
+bool VortexEngine::serializeVersion(ByteStream &stream, uint8_t numLeds)
 {
   // serialize the vortex version
-  if (!stream.serialize8((uint8_t)VORTEX_VERSION_MAJOR)) {
+  if (!stream.serialize8(versionMajorFor(numLeds))) {
     return false;
   }
   if (!stream.serialize8((uint8_t)VORTEX_VERSION_MINOR)) {
@@ -233,7 +243,9 @@ bool VortexEngine::serializeVersion(ByteStream &stream)
 
 bool VortexEngine::checkVersion(uint8_t major, uint8_t minor)
 {
-  if (major != VORTEX_VERSION_MAJOR) {
+  // every major from the original up to the wide one can be loaded, the
+  // wide format only differs for modes with more than 32 leds
+  if (major < VORTEX_VERSION_MAJOR || major > VORTEX_VERSION_MAJOR_WIDE) {
     return false;
   }
   // minor version doesn't matter

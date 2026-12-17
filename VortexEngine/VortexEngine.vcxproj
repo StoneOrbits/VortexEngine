@@ -179,6 +179,7 @@
     <ClCompile Include="src\Patterns\Multi\CompoundPattern.cpp" />
     <ClCompile Include="src\Patterns\Multi\LighthousePattern.cpp" />
     <ClCompile Include="src\Patterns\Multi\VortexPattern.cpp" />
+    <ClCompile Include="src\Patterns\Multi\PovPattern.cpp" />
     <ClCompile Include="src\Patterns\Multi\MeteorPattern.cpp" />
     <ClCompile Include="src\Patterns\Multi\MultiLedPattern.cpp" />
     <ClCompile Include="src\Patterns\Multi\PulsishPattern.cpp" />
@@ -250,6 +251,8 @@
     <ClInclude Include="src\Patterns\Multi\CompoundPattern.h" />
     <ClInclude Include="src\Patterns\Multi\LighthousePattern.h" />
     <ClInclude Include="src\Patterns\Multi\VortexPattern.h" />
+    <ClInclude Include="src\Patterns\Multi\PovPattern.h" />
+    <ClInclude Include="src\Patterns\Multi\PovTextures.h" />
     <ClInclude Include="src\Patterns\Multi\MeteorPattern.h" />
     <ClInclude Include="src\Patterns\Multi\MultiLedPattern.h" />
     <ClInclude Include="src\Patterns\Multi\PulsishPattern.h" />

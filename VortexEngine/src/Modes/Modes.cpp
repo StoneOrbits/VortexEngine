@@ -258,7 +258,7 @@ bool Modes::loadStorage()
 bool Modes::serializeSaveHeader(ByteStream &saveBuffer)
 {
   // serialize the engine version into the modes buffer
-  if (!m_engine.serializeVersion(saveBuffer)) {
+  if (!m_engine.serializeVersion(saveBuffer, LED_COUNT)) {
     return false;
   }
   // NOTE: instead of global brightness the duo uses this to store the

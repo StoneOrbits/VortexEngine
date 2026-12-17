@@ -16,6 +16,19 @@
 // a savefile produced by 1.1 should be loadable by an engine on 1.2
 // and vice versa. But an engine on 2.0 cannot share savefiles with
 // either of the engines on version 1.1 or 1.2
+// Savefiles holding more than 32 leds (the Infinity) changed format, their
+// sparse led maps take more than one word. They are written with this major
+// version so that engines that only know VORTEX_VERSION_MAJOR reject them,
+// while this engine still loads every major from VORTEX_VERSION_MAJOR up to
+// this one. Data for 32 leds or fewer keeps VORTEX_VERSION_MAJOR because its
+// format is unchanged and older devices must keep accepting it.
+#ifndef VORTEX_VERSION_MAJOR_WIDE
+#define VORTEX_VERSION_MAJOR_WIDE  2
+#endif
+
+// the most leds a savefile can hold and still be written as VORTEX_VERSION_MAJOR
+#define VORTEX_VERSION_LEGACY_MAX_LEDS 32
+
 #ifndef VORTEX_VERSION_MINOR
 #define VORTEX_VERSION_MINOR  3
 #endif

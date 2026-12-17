@@ -243,6 +243,9 @@
     <ClCompile Include="src\Patterns\Multi\VortexPattern.cpp">
       <Filter>Source Files\Patterns\Multi</Filter>
     </ClCompile>
+    <ClCompile Include="src\Patterns\Multi\PovPattern.cpp">
+      <Filter>Source Files\Patterns\Multi</Filter>
+    </ClCompile>
     <ClCompile Include="src\Patterns\Multi\MeteorPattern.cpp">
       <Filter>Source Files\Patterns\Multi</Filter>
     </ClCompile>
@@ -450,6 +453,12 @@
       <Filter>Header Files\Patterns\Multi</Filter>
     </ClInclude>
     <ClInclude Include="src\Patterns\Multi\VortexPattern.h">
+      <Filter>Header Files\Patterns\Multi</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Patterns\Multi\PovPattern.h">
+      <Filter>Header Files\Patterns\Multi</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Patterns\Multi\PovTextures.h">
       <Filter>Header Files\Patterns\Multi</Filter>
     </ClInclude>
     <ClInclude Include="src\Patterns\Multi\MeteorPattern.h">

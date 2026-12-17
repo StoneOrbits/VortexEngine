@@ -32,6 +32,7 @@ static const char *deviceNameForLedCount(uint8_t ledCount)
   case 10: return "Gloves";
   case 20: return "Chromadeck";
   case 28: return "Orbit";
+  case 68: return "Infinity";
   default: return VORTEX_NAME;
   }
 }

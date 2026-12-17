@@ -28,6 +28,7 @@
 #include "Multi/BouncePattern.h"
 #include "Multi/BackStrobePattern.h"
 #include "Multi/VortexPattern.h"
+#include "Multi/PovPattern.h"
 
 #include "Single/SingleLedPattern.h"
 #include "Single/BasicPattern.h"
@@ -149,6 +150,11 @@ Pattern *PatternBuilder::makeInternal(PatternID id, const PatternArgs *args)
 
 PatternArgs PatternBuilder::getDefaultArgs(PatternID id)
 {
+  // POV textures (Infinity): frames per column, dark frames between columns,
+  // blank columns between copies. 1/0 shows a new column on every frame.
+  if (id >= PATTERN_POV_FIRST && id <= PATTERN_POV_LAST) {
+    return PatternArgs(1, 0, PovPattern::defaultGap(id));
+  }
   switch (id) {
     // =====================
     //  Single Led Patterns:
@@ -246,6 +252,10 @@ uint8_t PatternBuilder::numDefaultArgs(PatternID id)
 Pattern *PatternBuilder::generate(PatternID id, const PatternArgs *userArgs)
 {
   PatternArgs args = userArgs ? *userArgs : getDefaultArgs(id);
+  // every POV texture (Infinity) is played by the same pattern
+  if (id >= PATTERN_POV_FIRST && id <= PATTERN_POV_LAST) {
+    return new PovPattern(m_engine, args);
+  }
   switch (id) {
     // =====================
     //  Single Led Patterns:
