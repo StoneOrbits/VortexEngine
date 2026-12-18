@@ -193,6 +193,7 @@ VortexCLI::VortexCLI() :
   m_patternIDStr(),
   m_colorsetStr(),
   m_argumentsStr(),
+  m_deviceStr(),
   m_editorMode(false),
   m_virtualSerial(nullptr),
   m_bridgeStarted(false),
@@ -238,6 +239,7 @@ static struct option long_options[] = {
   {"version", no_argument, nullptr, 'V'},
   {"verbose", no_argument, nullptr, 'v'},
   {"editor", no_argument, nullptr, 'e'},
+  {"device", required_argument, nullptr, 'D'},
   {"help", no_argument, nullptr, 'h'},
   {nullptr, 0, nullptr, 0}
 };
@@ -300,6 +302,8 @@ static void print_usage(const char* program_name)
   fprintf(stderr, "  -A, --arguments a1,a2... Preset the arguments on the first mode (csv list of arguments)\n");
   fprintf(stderr, "\n");
   fprintf(stderr, "Virtual Device (optional):\n");
+  fprintf(stderr, "  -D, --device name        The device to emulate (Gloves, Orbit, Handle, Duo, Chromadeck,\n");
+  fprintf(stderr, "                           Spark, Axon), sets the led count and the name the editor sees\n");
   fprintf(stderr, "  -e, --editor             Expose the engine as a virtual serial device so the lightshow.lol\n");
   fprintf(stderr, "                           editor can connect to it like a real USB device. Creates a pty and\n");
   fprintf(stderr, "                           auto-bridges it to a USB serial port with socat so the browser's\n");
@@ -437,7 +441,7 @@ bool VortexCLI::init(int argc, char *argv[])
 
   int opt = -1;
   int option_index = 0;
-  while ((opt = getopt_long(argc, argv, "xcstliranquS::W:M:L:I::O::HP:C:A:Vveh", long_options, &option_index)) != -1) {
+  while ((opt = getopt_long(argc, argv, "xcstliranquS::W:M:L:I::O::HP:C:A:VveD:h", long_options, &option_index)) != -1) {
     switch (opt) {
     case 'x':
       // if the user wants pretty colors or hex codes
@@ -559,6 +563,10 @@ bool VortexCLI::init(int argc, char *argv[])
       // port) so no backend argument is needed
       m_editorMode = true;
       break;
+    case 'D':
+      // the device to emulate, sets the led count and the name the editor sees
+      m_deviceStr = optarg;
+      break;
     case 'h':
       // print usage and exit
       print_usage(argv[0]);
@@ -622,6 +630,11 @@ bool VortexCLI::init(int argc, char *argv[])
   }
   m_vortex.setSleepEnabled(m_sleepEnabled);
   m_vortex.setLockEnabled(m_lockEnabled);
+  // pick the device last so it wins over the led count of any loaded storage
+  if (!m_deviceStr.empty() && !m_vortex.setDevice(m_deviceStr)) {
+    fprintf(stderr, "Unknown device: %s\n", m_deviceStr.c_str());
+    exit(EXIT_FAILURE);
+  }
 
   if (m_jsonMode & JSON_MODE_READ_STDIN) {
     // todo: read js from stdin

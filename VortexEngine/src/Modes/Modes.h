@@ -96,6 +96,9 @@ public:
   // iterate to previous mode and return it
   Mode *previousMode();
 
+  // copy a mode out by index without switching to it
+  bool copyMode(uint8_t index, Mode &out);
+
   // whether the current mode has been loaded out of storage this is
   // more for internal use, it was added to help vortexlib detect
   // whether a mode has been loaded or not when led count changes

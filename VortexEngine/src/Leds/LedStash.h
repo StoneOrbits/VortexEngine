@@ -17,8 +17,16 @@ public:
 
   void clear();
 
+  // match the size to the engine's led count, a stash is sized when it's made
+  // and vortexlib can change the led count after that
+  void resizeToLedCount();
+
+  static void blendStashes(LedStash &dst, const LedStash &cur, const LedStash &other, float t);
+  static void addStashes(LedStash &dst, const LedStash &cur, const LedStash &other);
+
   // index operator to access color index
   RGBColor &operator[](int index);
+  const RGBColor &operator[](int index) const;
 
 private:
   // reference to engine

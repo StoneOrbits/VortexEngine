@@ -141,6 +141,8 @@ private:
   std::string m_patternIDStr;
   std::string m_colorsetStr;
   std::string m_argumentsStr;
+  // the device to emulate (Duo, Axon, Spark...)
+  std::string m_deviceStr;
   // virtual serial device support, emulates a USB-connected device so the
   // editor website can connect to the engine over a real com port
   bool m_editorMode;

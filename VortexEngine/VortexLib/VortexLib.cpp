@@ -29,6 +29,8 @@
 #endif
 
 #include <algorithm>
+#include <string.h>
+#include <ctype.h>
 #include <iostream>
 #include <sstream>
 #include <fstream>
@@ -63,6 +65,18 @@ uint32_t TickGetLedPtr(Vortex &vortex) {
   vortex.tick();
   return reinterpret_cast<uint32_t>(vortex.engine().leds().ledData());
 }
+
+#if ACCELEROMETER_ENABLE == 1
+// engine() is bound by value so anything fetched through it is a copy of the
+// engine's object, these hand out the real ones so changes reach the engine
+Behaviours &VortexBehaviours(Vortex &vortex) {
+  return vortex.engine().behaviours();
+}
+
+Accelerometer &VortexAccelerometer(Vortex &vortex) {
+  return vortex.engine().accelerometer();
+}
+#endif
 
 uint32_t GetLedCount(Vortex &vortex) {
   return vortex.engine().leds().ledCount();
@@ -519,7 +533,82 @@ EMSCRIPTEN_BINDINGS(Vortex) {
     .function("button", &VortexEngine::button)
     .function("menus", &VortexEngine::menus)
     .function("modes", &VortexEngine::modes)
-    .function("patternBuilder", &VortexEngine::patternBuilder);
+    .function("patternBuilder", &VortexEngine::patternBuilder)
+#if ACCELEROMETER_ENABLE == 1
+    // these return references to the engine's own objects, without the policy
+    // embind would hand back copies and changes would never reach the engine
+    .function("accelerometer", &VortexEngine::accelerometer, return_value_policy::reference())
+    .function("behaviours", &VortexEngine::behaviours, return_value_policy::reference())
+#endif
+    ;
+
+#if ACCELEROMETER_ENABLE == 1
+  class_<Accelerometer>("Accelerometer")
+    .function("available", &Accelerometer::available)
+    .function("setSimulatedSample", &Accelerometer::setSimulatedSample)
+    .function("motion", &Accelerometer::motion)
+    .function("normalized", &Accelerometer::normalized)
+    .function("curved", &Accelerometer::curved)
+    .function("filtered", &Accelerometer::filtered)
+    .function("linX", &Accelerometer::linX)
+    .function("linY", &Accelerometer::linY)
+    .function("linZ", &Accelerometer::linZ)
+    .function("dirX", &Accelerometer::dirX)
+    .function("dirY", &Accelerometer::dirY)
+    .function("dirZ", &Accelerometer::dirZ)
+    .function("pitch", &Accelerometer::pitch)
+    .function("roll", &Accelerometer::roll)
+    .function("tilt", &Accelerometer::tilt);
+
+  enum_<Behaviours::NodeType>("BehaviourNodeType")
+    .value("NODE_INPUT_TIME", Behaviours::NODE_INPUT_TIME)
+    .value("NODE_INPUT_DELTA_TIME", Behaviours::NODE_INPUT_DELTA_TIME)
+    .value("NODE_INPUT_RANDOM", Behaviours::NODE_INPUT_RANDOM)
+    .value("NODE_INPUT_CONSTANT", Behaviours::NODE_INPUT_CONSTANT)
+    .value("NODE_INPUT_ACCEL_MOTION", Behaviours::NODE_INPUT_ACCEL_MOTION)
+    .value("NODE_INPUT_ACCEL_NORMALIZED", Behaviours::NODE_INPUT_ACCEL_NORMALIZED)
+    .value("NODE_INPUT_ACCEL_CURVED", Behaviours::NODE_INPUT_ACCEL_CURVED)
+    .value("NODE_INPUT_ACCEL_FILTERED", Behaviours::NODE_INPUT_ACCEL_FILTERED)
+    .value("NODE_INPUT_ACCEL_DIR_X", Behaviours::NODE_INPUT_ACCEL_DIR_X)
+    .value("NODE_INPUT_ACCEL_DIR_Y", Behaviours::NODE_INPUT_ACCEL_DIR_Y)
+    .value("NODE_INPUT_ACCEL_DIR_Z", Behaviours::NODE_INPUT_ACCEL_DIR_Z)
+    .value("NODE_INPUT_ACCEL_PITCH", Behaviours::NODE_INPUT_ACCEL_PITCH)
+    .value("NODE_INPUT_ACCEL_ROLL", Behaviours::NODE_INPUT_ACCEL_ROLL)
+    .value("NODE_INPUT_ACCEL_TILT", Behaviours::NODE_INPUT_ACCEL_TILT)
+    .value("NODE_MODIFIER_ABS", Behaviours::NODE_MODIFIER_ABS)
+    .value("NODE_MODIFIER_ADD", Behaviours::NODE_MODIFIER_ADD)
+    .value("NODE_MODIFIER_SUBTRACT", Behaviours::NODE_MODIFIER_SUBTRACT)
+    .value("NODE_MODIFIER_MULTIPLY", Behaviours::NODE_MODIFIER_MULTIPLY)
+    .value("NODE_MODIFIER_DIVIDE", Behaviours::NODE_MODIFIER_DIVIDE)
+    .value("NODE_MODIFIER_MIN", Behaviours::NODE_MODIFIER_MIN)
+    .value("NODE_MODIFIER_MAX", Behaviours::NODE_MODIFIER_MAX)
+    .value("NODE_MODIFIER_CLAMP", Behaviours::NODE_MODIFIER_CLAMP)
+    .value("NODE_MODIFIER_REMAP", Behaviours::NODE_MODIFIER_REMAP)
+    .value("NODE_MODIFIER_CURVE", Behaviours::NODE_MODIFIER_CURVE)
+    .value("NODE_MODIFIER_SMOOTHSTEP", Behaviours::NODE_MODIFIER_SMOOTHSTEP)
+    .value("NODE_MODIFIER_SIN", Behaviours::NODE_MODIFIER_SIN)
+    .value("NODE_MODIFIER_COS", Behaviours::NODE_MODIFIER_COS)
+    .value("NODE_MODIFIER_THRESHOLD", Behaviours::NODE_MODIFIER_THRESHOLD)
+    .value("NODE_MODIFIER_GREATER", Behaviours::NODE_MODIFIER_GREATER)
+    .value("NODE_MODIFIER_LESS", Behaviours::NODE_MODIFIER_LESS)
+    .value("NODE_MODIFIER_LERP", Behaviours::NODE_MODIFIER_LERP)
+    .value("NODE_MODIFIER_SELECT", Behaviours::NODE_MODIFIER_SELECT)
+    .value("NODE_FUNCTIONAL_MODE_BLEND", Behaviours::NODE_FUNCTIONAL_MODE_BLEND)
+    .value("NODE_FUNCTIONAL_MODE_ADD", Behaviours::NODE_FUNCTIONAL_MODE_ADD)
+    .value("NODE_FUNCTIONAL_BRIGHTNESS_SHIFT", Behaviours::NODE_FUNCTIONAL_BRIGHTNESS_SHIFT)
+    .value("NODE_FUNCTIONAL_COLOR_SHIFT", Behaviours::NODE_FUNCTIONAL_COLOR_SHIFT)
+    .value("NODE_FUNCTIONAL_PATTERN_SHIFT", Behaviours::NODE_FUNCTIONAL_PATTERN_SHIFT)
+    ;
+
+  class_<Behaviours>("Behaviours")
+    .function("clear", &Behaviours::clear)
+    .function("create", &Behaviours::create)
+    .function("connect", &Behaviours::connect)
+    .function("nodeCount", &Behaviours::nodeCount)
+    .function("serialize", &Behaviours::serialize)
+    .function("unserialize", &Behaviours::unserialize)
+    .function("copyNextMode", &Behaviours::copyNextMode);
+#endif
 
   class_<Vortex>("Vortex")
     .constructor<>()
@@ -562,6 +651,13 @@ EMSCRIPTEN_BINDINGS(Vortex) {
     .function("matchLedCount", &Vortex::matchLedCount)
     .function("checkLedCount", &Vortex::checkLedCount)
     .function("setLedCount", &Vortex::setLedCount)
+    .function("setDevice", &Vortex::setDevice)
+    .function("getDevice", &Vortex::getDevice)
+    .function("setAccelerometer", &Vortex::setAccelerometer)
+#if ACCELEROMETER_ENABLE == 1
+    .function("behaviours", &VortexBehaviours, return_value_policy::reference())
+    .function("accelerometer", &VortexAccelerometer, return_value_policy::reference())
+#endif
     .function("clearModes", &Vortex::clearModes)
     .function("curModeIndex", &Vortex::curModeIndex)
     .function("numModes", &Vortex::numModes)
@@ -700,6 +796,7 @@ Vortex::Vortex() :
   m_storageEnabled(false),
   m_sleepEnabled(true),
   m_lockEnabled(true),
+  m_deviceName(),
   m_lastCommand(0),
   m_randCtx(0)
 {
@@ -1271,8 +1368,72 @@ bool Vortex::checkLedCount()
   return true;
 }
 
+// The devices that vortexlib can emulate and their led counts, the counts must
+// match the ledCount of each device in lightshow.lol's devices.json
+static const struct {
+  const char *name;
+  uint8_t ledCount;
+} s_devices[] = {
+  { "Gloves", 10 },
+  { "Orbit", 28 },
+  { "Handle", 3 },
+  { "Duo", 2 },
+  { "Chromadeck", 20 },
+  { "Spark", 6 },
+  { "Axon", 2 },
+};
+
+// case insensitive compare of device names
+static bool deviceNameMatches(const char *deviceName, const std::string &name)
+{
+  size_t len = strlen(deviceName);
+  if (len != name.size()) {
+    return false;
+  }
+  for (size_t i = 0; i < len; ++i) {
+    if (tolower((unsigned char)deviceName[i]) != tolower((unsigned char)name[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool Vortex::setDevice(const std::string &name)
+{
+  for (const auto &device : s_devices) {
+    if (!deviceNameMatches(device.name, name)) {
+      continue;
+    }
+    // set the led count first because it forgets the device if it changes
+    setLedCount(device.ledCount);
+    m_deviceName = device.name;
+    return true;
+  }
+  return false;
+}
+
+void Vortex::setAccelerometer(int32_t x_mg, int32_t y_mg, int32_t z_mg)
+{
+#if ACCELEROMETER_ENABLE == 1
+  m_engine.accelerometer().setSimulatedSample(x_mg, y_mg, z_mg);
+#else
+  (void)x_mg;
+  (void)y_mg;
+  (void)z_mg;
+#endif
+}
+
 uint8_t Vortex::setLedCount(uint8_t count)
 {
+  // a different led count means it isn't the picked device anymore
+  if (!m_deviceName.empty()) {
+    for (const auto &device : s_devices) {
+      if (m_deviceName == device.name && device.ledCount != count) {
+        m_deviceName.clear();
+        break;
+      }
+    }
+  }
   // must change the 'leds' led count before changing a mode
   m_engine.leds().setLedCount(count);
   // if the current mdoe is instantiated then need to update it too

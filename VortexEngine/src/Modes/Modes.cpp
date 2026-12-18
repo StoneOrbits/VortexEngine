@@ -67,6 +67,9 @@ bool Modes::load()
     }
   }
   m_loaded = true;
+#if ACCELEROMETER_ENABLE == 1
+  m_engine.behaviours().copyNextMode();
+#endif
   return true;
 }
 
@@ -802,6 +805,28 @@ uint8_t Modes::globalFlags()
 #endif
 
 // fetch a link from the chain by index
+bool Modes::copyMode(uint8_t index, Mode &out)
+{
+  ModeLink *link = getModeLink(index);
+  if (!link) {
+    return false;
+  }
+  if (link->mode()) {
+    // the mode is instantiated, it may have changes that aren't saved yet
+    out = *link->mode();
+    out.init();
+    return true;
+  }
+  // otherwise load it out of the stored buffer, this also inits it. Loading
+  // doesn't change the led count of the mode it loads into so match it to the
+  // engine first, the mode may have been made before the led count changed
+  // (only happens in vortexlib, devices have a fixed led count)
+  out.setLedCount(LED_COUNT);
+  ByteStream &buffer = link->buffer();
+  buffer.resetUnserializer();
+  return out.loadFromBuffer(buffer);
+}
+
 Modes::ModeLink *Modes::getModeLink(uint32_t index)
 {
   if (index >= m_numModes) {

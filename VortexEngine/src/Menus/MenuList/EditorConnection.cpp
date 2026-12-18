@@ -18,11 +18,17 @@
 
 #include <string.h>
 
+#ifdef VORTEX_LIB
+#include "VortexLib.h"
+#endif
+
 // The desktop library isn't a real device, it's a meta-device that runs with
 // whatever led count it's given, so when it greets the editor it identifies as
 // the device that has that many leds. This way something like the vortex tool's
 // virtual serial device shows up in the editor as the device it's emulating.
 // The counts must match the ledCount of each device in lightshow.lol's devices.json
+// NOTE: this is only a fallback for when no device was picked with
+//       Vortex::setDevice(), some devices share a led count (Duo and Axon)
 static const char *deviceNameForLedCount(uint8_t ledCount)
 {
   switch (ledCount) {
@@ -34,6 +40,17 @@ static const char *deviceNameForLedCount(uint8_t ledCount)
   case 28: return "Orbit";
   default: return VORTEX_NAME;
   }
+}
+
+// the name to greet the editor with, the device picked in vortexlib or if
+// none was picked then the device with the current led count
+std::string EditorConnection::deviceName()
+{
+  std::string name = m_engine.vortexLib().getDevice();
+  if (name.empty()) {
+    name = deviceNameForLedCount(m_engine.leds().ledCount());
+  }
+  return name;
 }
 
 EditorConnection::EditorConnection(VortexEngine &engine, const RGBColor &col, bool advanced) :
@@ -135,6 +152,9 @@ const EditorConnection::CommandState EditorConnection::commands[] = {
   { EDITOR_VERB_LISTEN_VL, STATE_LISTEN_MODE_VL },
   { EDITOR_VERB_SET_GLOBAL_BRIGHTNESS, STATE_SET_GLOBAL_BRIGHTNESS },
   { EDITOR_VERB_GET_GLOBAL_BRIGHTNESS, STATE_GET_GLOBAL_BRIGHTNESS },
+#if ACCELEROMETER_ENABLE == 1
+  { EDITOR_VERB_SET_BEHAVIOUR, STATE_SET_BEHAVIOUR },
+#endif
 };
 #define NUM_COMMANDS (sizeof(commands) / sizeof(commands[0]))
 
@@ -181,9 +201,9 @@ void EditorConnection::handleState()
   //  Send Greeting
   case STATE_GREETING:
     // send the hello greeting with our version number and build time, the
-    // name is picked at runtime based on the led count, see above
+    // name is the device picked in vortexlib, see deviceName()
     m_engine.serial().write(EDITOR_VERB_GREETING_PREFIX "Vortex Engine v" VORTEX_VERSION " '%s' (built " __TIMESTAMP__ ")" EDITOR_VERB_GREETING_POSTFIX,
-      deviceNameForLedCount(m_engine.leds().ledCount()));
+      deviceName().c_str());
     m_state = STATE_IDLE;
     break;
 
@@ -424,6 +444,23 @@ void EditorConnection::handleState()
     m_state = STATE_IDLE;
     break;
 
+#if ACCELEROMETER_ENABLE == 1
+  // -------------------------------
+  //  Set Behaviour
+  case STATE_SET_BEHAVIOUR:
+    writeData(EDITOR_VERB_READY);
+    m_state = STATE_SET_BEHAVIOUR_RECEIVE;
+    break;
+  case STATE_SET_BEHAVIOUR_RECEIVE:
+    // load the behaviours sent by the editor
+    if (receiveBehaviour() == RV_WAIT) {
+      // just keep waiting
+      break;
+    }
+    m_state = STATE_IDLE;
+    break;
+#endif
+
   // -------------------------------
   //  Get Global Brightness
   case STATE_GET_GLOBAL_BRIGHTNESS:
@@ -441,7 +478,14 @@ void EditorConnection::showEditor()
     m_engine.leds().blinkAll(250, 150, RGB_WHITE0);
     break;
   case STATE_IDLE:
+#if ACCELEROMETER_ENABLE == 1
+    // undo the behaviours of last tick, see Behaviours::restoreModeLeds
+    m_engine.behaviours().restoreModeLeds();
+#endif
     m_previewMode.play();
+#if ACCELEROMETER_ENABLE == 1
+    m_engine.behaviours().update();
+#endif
     break;
   default:
     // do nothing!
@@ -630,6 +674,28 @@ ReturnCode EditorConnection::receiveMessage(const char *message)
   m_allowReset = false;
   return RV_OK;
 }
+
+#if ACCELEROMETER_ENABLE == 1
+ReturnCode EditorConnection::receiveBehaviour()
+{
+  // create a new ByteStream that will hold the full buffer of data
+  ByteStream buf;
+  m_rv = receiveBuffer(buf);
+  if (m_rv != RV_OK) {
+    // RV_WAIT or RV_FAIL
+    return m_rv;
+  }
+  if (!buf.size()) {
+    // failure
+    return RV_FAIL;
+  }
+  // load the behaviours
+  if (!m_engine.behaviours().unserialize(buf)) {
+    return RV_FAIL;
+  }
+  return RV_OK;
+}
+#endif
 
 ReturnCode EditorConnection::receiveBrightness()
 {

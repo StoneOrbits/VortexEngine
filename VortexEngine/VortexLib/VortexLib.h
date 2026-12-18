@@ -195,6 +195,19 @@ public:
   uint8_t setLedCount(uint8_t ledCount);
   uint8_t getLedCount();
 
+  // pick which device vortexlib is emulating by name (Duo, Axon, Spark...),
+  // this sets the led count to match and is the name the engine greets the
+  // editor with. Returns false for an unknown device name
+  bool setDevice(const std::string &name);
+  // the device picked with setDevice, or empty if none was picked or the led
+  // count was changed to something else since
+  std::string getDevice() const { return m_deviceName; }
+
+  // set the reading of the simulated accelerometer in mg (1g = 1000mg), it is
+  // held until changed so feed new readings to simulate motion and set it back
+  // to (0, 0, 1000) to come to rest
+  void setAccelerometer(int32_t x_mg, int32_t y_mg, int32_t z_mg);
+
   // functions to operate on the current mode selection
   uint32_t curModeIndex();
   uint32_t numModes();
@@ -437,6 +450,8 @@ private:
   bool m_sleepEnabled;
   // whether lock is enabled
   bool m_lockEnabled;
+  // the device picked with setDevice
+  std::string m_deviceName;
   // the last command to have been executed
   char m_lastCommand;
   // internal random ctx for stuff

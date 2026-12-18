@@ -399,6 +399,20 @@
 //       a mode will stretch it's list of patterns to match the number of leds
 #define FIXED_LED_COUNT       1
 
+// Enable Accelerometer
+//
+// Controls whether the acclerometer logic is enabled and included, on the
+// desktop library the accelerometer is simulated and fed by the program using
+// vortexlib (for example the motion control panel in lightshow.lol)
+#define ACCELEROMETER_ENABLE        1
+
+// Behaviour System Control
+//
+// Some configurations for behaviour system, the max number of nodes and the
+// max number of inputs per node
+#define MAX_BEHAVIOUR_NODES         32
+#define MAX_BEHAVIOUR_INPUTS        4
+
 // Enable Editor Connection
 //
 // Turn on the editor connection, some devices are capable of connecting to
@@ -586,6 +600,9 @@
 
 // set the global brightness of the chromalinked duo
 #define EDITOR_VERB_SET_CHROMA_BRIGHTNESS "N"
+
+// set behaviours
+#define EDITOR_VERB_SET_BEHAVIOUR         "O"
 
 // ===================================================================
 //  Manually Configured Sizes

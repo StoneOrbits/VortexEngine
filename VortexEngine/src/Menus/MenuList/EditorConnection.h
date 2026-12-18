@@ -1,6 +1,8 @@
 #ifndef EDITOR_CONNECTION_H
 #define EDITOR_CONNECTION_H
 
+#include <string>
+
 #include "../Menu.h"
 
 #include "../../Serial/ByteStream.h"
@@ -49,6 +51,11 @@ private:
   ReturnCode receiveDemoMode();
   ReturnCode receiveMessage(const char *message);
   ReturnCode receiveBrightness();
+  // the name of the device to greet the editor with
+  std::string deviceName();
+#if ACCELEROMETER_ENABLE == 1
+  ReturnCode receiveBehaviour();
+#endif
   ReturnCode receiveModeVL();
   void showReceiveModeVL();
   bool detectConnection();
@@ -114,6 +121,12 @@ private:
 
     // get global brightness
     STATE_GET_GLOBAL_BRIGHTNESS,
+
+#if ACCELEROMETER_ENABLE == 1
+    // set behaviour
+    STATE_SET_BEHAVIOUR,
+    STATE_SET_BEHAVIOUR_RECEIVE,
+#endif
   };
 
   struct CommandState

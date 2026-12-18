@@ -20,6 +20,10 @@ VortexEngine::VortexEngine(Vortex &vortexLib) :
   m_menus(m_engine),
   m_modes(m_engine),
   m_patternBuilder(m_engine),
+#if ACCELEROMETER_ENABLE == 1
+  m_accelerometer(m_engine),
+  m_behaviours(m_engine),
+#endif
   m_sleeping(false),
   m_autoCycle(false)
 {
@@ -88,6 +92,17 @@ bool VortexEngine::init()
     DEBUG_LOG("Pattern builder failed to initialize");
     return false;
   }
+#if ACCELEROMETER_ENABLE == 1
+  if (!m_accelerometer.init()) {
+    // keep going without it, a missing or faulty sensor shouldn't stop the
+    // rest of the device from initializing
+    DEBUG_LOG("Accelerometer failed to initialize");
+  }
+  if (!m_behaviours.init()) {
+    DEBUG_LOG("Behaviours failed to initialize");
+    return false;
+  }
+#endif
 
 #if COMPRESSION_TEST == 1
   compressionTest();
@@ -110,6 +125,10 @@ void VortexEngine::cleanup()
   // NOTE: the embedded doesn't actually cleanup,
   //       but the test frameworks do
 #ifdef VORTEX_LIB
+#if ACCELEROMETER_ENABLE == 1
+  m_behaviours.cleanup();
+  m_accelerometer.cleanup();
+#endif
   m_patternBuilder.cleanup();
   m_modes.cleanup();
   m_menus.cleanup();
@@ -157,6 +176,11 @@ void VortexEngine::tick()
 
   // poll the button(s) and update the button object states
   m_buttons.update();
+
+#if ACCELEROMETER_ENABLE == 1
+  // sample and update the accelerometer
+  m_accelerometer.update();
+#endif
 
   // run the main logic for the engine
   runMainLogic();
@@ -216,7 +240,16 @@ void VortexEngine::runMainLogic()
   }
 
   // otherwise just play the modes
+#if ACCELEROMETER_ENABLE == 1
+  // undo the behaviours of last tick, see Behaviours::restoreModeLeds
+  m_behaviours.restoreModeLeds();
+#endif
   m_modes.play();
+
+#if ACCELEROMETER_ENABLE == 1
+  // apply behaviours right after playing mode
+  m_behaviours.update();
+#endif
 }
 
 bool VortexEngine::serializeVersion(ByteStream &stream)
