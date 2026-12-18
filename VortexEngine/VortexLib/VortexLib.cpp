@@ -18,6 +18,9 @@
 #include "Modes/Modes.h"
 #include "Menus/Menu.h"
 #include "Modes/Mode.h"
+#if ACCELEROMETER_ENABLE == 1
+#include "Behaviours/BehaviourNode.h"
+#endif
 #include "Random/Random.h"
 
 #ifndef _WIN32
@@ -75,6 +78,54 @@ Behaviours &VortexBehaviours(Vortex &vortex) {
 
 Accelerometer &VortexAccelerometer(Vortex &vortex) {
   return vortex.engine().accelerometer();
+}
+
+// the description of a behaviour node type as a js object (see
+// BehaviourNodeInfo), or null if the type isn't one
+val BehaviourNodeInfoJS(uint32_t type) {
+  const BehaviourNodeInfo *info = (type <= 0xFF) ? Vortex::behaviourNodeInfo((uint8_t)type) : nullptr;
+  if (!info) {
+    return val::null();
+  }
+  val obj = val::object();
+  obj.set("type", type);
+  obj.set("name", std::string(info->name));
+  obj.set("kind", std::string(info->kind));
+  obj.set("summary", std::string(info->summary));
+  obj.set("details", std::string(info->details));
+  obj.set("range", std::string(info->range));
+  obj.set("requiredInputs", info->requiredInputs);
+  val inputs = val::array();
+  for (uint8_t i = 0; i < info->numInputs; ++i) {
+    val in = val::object();
+    in.set("name", std::string(info->inputNames[i]));
+    in.set("help", std::string(info->inputHelp[i]));
+    in.set("optional", i >= info->requiredInputs);
+    inputs.set(i, in);
+  }
+  obj.set("inputs", inputs);
+  val params = val::array();
+  for (uint8_t i = 0; i < info->numParams; ++i) {
+    val p = val::object();
+    p.set("name", std::string(info->paramNames[i]));
+    p.set("help", std::string(info->paramHelp[i]));
+    p.set("default", info->paramDefaults[i]);
+    params.set(i, p);
+  }
+  obj.set("params", params);
+  obj.set("usable", info->usable);
+  obj.set("unusableReason", std::string(info->unusableReason));
+  return obj;
+}
+
+// every behaviour node type in order, as numbers
+val BehaviourNodeTypesJS() {
+  val types = val::array();
+  uint32_t n = 0;
+  for (uint32_t t = Behaviours::NODE_INPUT_START; t <= Behaviours::NODE_FUNCTIONAL_END; ++t) {
+    types.set(n++, t);
+  }
+  return types;
 }
 #endif
 
@@ -144,6 +195,10 @@ EMSCRIPTEN_BINDINGS(Vortex) {
   // basic control functions
   function("RunTick", &RunTick);
   function("TickGetLedPtr", &TickGetLedPtr);
+#if ACCELEROMETER_ENABLE == 1
+  function("BehaviourNodeInfo", &BehaviourNodeInfoJS);
+  function("BehaviourNodeTypes", &BehaviourNodeTypesJS);
+#endif
   function("GetLedCount", &GetLedCount);
 
   // Bind the HSVColor class
@@ -657,6 +712,7 @@ EMSCRIPTEN_BINDINGS(Vortex) {
 #if ACCELEROMETER_ENABLE == 1
     .function("behaviours", &VortexBehaviours, return_value_policy::reference())
     .function("accelerometer", &VortexAccelerometer, return_value_policy::reference())
+    .function("behaviourNodeValue", &Vortex::behaviourNodeValue)
 #endif
     .function("clearModes", &Vortex::clearModes)
     .function("curModeIndex", &Vortex::curModeIndex)
@@ -1422,6 +1478,242 @@ void Vortex::setAccelerometer(int32_t x_mg, int32_t y_mg, int32_t z_mg)
   (void)z_mg;
 #endif
 }
+
+#if ACCELEROMETER_ENABLE == 1
+// shorthands for the table below
+#define NO_INPUTS 0, 0, { }, { }
+#define NO_PARAMS 0, { }, { }, { 0.0f, 0.0f }
+#define USABLE true, ""
+// every output turns its first input into an amount the same way
+#define OUTPUT_INPUTS 2, 1, { "Amount", "Scale" }, \
+  { "How much of the effect to apply, (Amount - Start) x Gain is kept within 0 to 1", \
+    "Optional, multiplies the amount (0 to 1), use it to turn the effect down or off" }
+#define OUTPUT_PARAMS 2, { "Start", "Gain" }, \
+  { "The Amount where the effect starts, below this it is off", \
+    "How quickly the effect grows past Start, it is full when (Amount - Start) x Gain reaches 1" }, \
+  { 0.0f, 1.0f }
+#define OUTPUT_DETAILS "The Amount input sets how strong the effect is: (Amount - Start) x Gain, kept within 0 to 1, " \
+  "then multiplied by Scale if it is connected. "
+
+// in the order of Behaviours::NodeType starting at NODE_INPUT_START
+static const BehaviourNodeInfo behaviourNodeInfos[] = {
+  // ===== inputs =====
+  { "Time", "Input",
+    "The time in ticks, counts up 1000 every second",
+    "Counts up forever, feed it through Multiply and Sin to make something that pulses over time.",
+    "0 and up", NO_INPUTS, NO_PARAMS, USABLE },
+  { "Delta time", "Input",
+    "The time since the last tick",
+    "Meant for effects that build up over time.",
+    "ticks", NO_INPUTS, NO_PARAMS, false, "It gives the same value as Time for now" },
+  { "Random", "Input",
+    "A new random number every tick",
+    "A different value from 0 to 1 every time it is read, use it for flicker and sparkle.",
+    "0 to 1", NO_INPUTS, NO_PARAMS, USABLE },
+  { "Constant", "Input",
+    "A fixed number that you choose",
+    "Always gives its Value, use it with Add, Multiply and the others to offset or scale a signal.",
+    "the Value", NO_INPUTS,
+    1, { "Value", nullptr }, { "The number it gives", nullptr }, { 1.0f, 0.0f }, USABLE },
+  { "Motion", "Input",
+    "How hard the Axon is moving, in milli-g",
+    "The strength of the movement with gravity taken out, holding still gives 0, a gentle wave a few "
+    "hundred and a hard shake 1000 or more. Jumps around a lot, Motion (smooth) is easier to use.",
+    "0 to about 2000", NO_INPUTS, NO_PARAMS, USABLE },
+  { "Motion (0-1)", "Input",
+    "Motion scaled from 0 (still) to 1 (moving hard)",
+    "Motion divided by 1000 and capped at 1, so a hard shake gives 1. Jumps around with every movement.",
+    "0 to 1", NO_INPUTS, NO_PARAMS, USABLE },
+  { "Motion (curved)", "Input",
+    "Motion (0-1) squared, small movements count for less",
+    "Squaring keeps small movements near 0 so only real movement shows up. Jumps around with every movement.",
+    "0 to 1", NO_INPUTS, NO_PARAMS, USABLE },
+  { "Motion (smooth)", "Input",
+    "Motion (curved) smoothed out, the easiest motion signal to use",
+    "Rises toward 1 the harder the Axon moves and falls back to 0 shortly after it stops, without "
+    "the jitter of the other motion inputs.",
+    "0 to 1", NO_INPUTS, NO_PARAMS, USABLE },
+  { "Direction X", "Input",
+    "The X part of which way the force on the Axon points",
+    "Which way gravity plus any movement points along the X axis of the Axon.",
+    "-1 to 1", NO_INPUTS, NO_PARAMS, USABLE },
+  { "Direction Y", "Input",
+    "The Y part of which way the force on the Axon points",
+    "Which way gravity plus any movement points along the Y axis of the Axon.",
+    "-1 to 1", NO_INPUTS, NO_PARAMS, USABLE },
+  { "Direction Z", "Input",
+    "The Z part of which way the force on the Axon points",
+    "Which way gravity plus any movement points along the Z axis of the Axon, 1 when lying flat.",
+    "-1 to 1", NO_INPUTS, NO_PARAMS, USABLE },
+  { "Pitch", "Input",
+    "How far the Axon is tipped forward or back",
+    "The forward and back angle in radians, 0 when level and about 1.57 when pointing straight up "
+    "or down. It follows gravity so it settles over about half a second.",
+    "-1.57 to 1.57", NO_INPUTS, NO_PARAMS, USABLE },
+  { "Roll", "Input",
+    "How far the Axon is turned onto its side",
+    "The side to side angle in radians, 0 when level, about 1.57 on its side and 3.14 upside down. "
+    "It follows gravity so it settles over about half a second.",
+    "-3.14 to 3.14", NO_INPUTS, NO_PARAMS, USABLE },
+  { "Tilt", "Input",
+    "How far the Axon is from level in any direction",
+    "0 when lying flat and 1 when standing on its edge, whichever way it is tipped.",
+    "0 to 1", NO_INPUTS, NO_PARAMS, USABLE },
+  // ===== modifiers =====
+  { "Abs", "Modifier",
+    "Makes negative values positive",
+    "Gives the value without its sign, so tipping either way counts the same.",
+    "0 and up", 1, 1, { "In" }, { "The value to make positive" }, NO_PARAMS, USABLE },
+  { "Add", "Modifier",
+    "Adds the inputs together",
+    "Gives A + B (+ C + D when they are connected).",
+    "any", 4, 2, { "A", "B", "C", "D" },
+    { "First value", "Second value", "Optional third value", "Optional fourth value" }, NO_PARAMS, USABLE },
+  { "Subtract", "Modifier",
+    "Takes B away from A",
+    "Gives A - B, for example a Constant of 1 minus a motion input is 1 when still and lower when moving.",
+    "any", 2, 2, { "A", "B" }, { "The value to take away from", "The value to take away" }, NO_PARAMS, USABLE },
+  { "Multiply", "Modifier",
+    "Multiplies the inputs together",
+    "Gives A x B (x C x D when they are connected), use it with a Constant to make a signal bigger or smaller.",
+    "any", 4, 2, { "A", "B", "C", "D" },
+    { "First value", "Second value", "Optional third value", "Optional fourth value" }, NO_PARAMS, USABLE },
+  { "Divide", "Modifier",
+    "Divides A by B",
+    "Gives A / B, or 0 when B is 0.",
+    "any", 2, 2, { "A", "B" }, { "The value to divide", "The value to divide by" }, NO_PARAMS, USABLE },
+  { "Min", "Modifier",
+    "The smaller of A and B",
+    "Gives whichever input is lower, use it to cap a signal at another signal.",
+    "any", 2, 2, { "A", "B" }, { "First value", "Second value" }, NO_PARAMS, USABLE },
+  { "Max", "Modifier",
+    "The bigger of A and B",
+    "Gives whichever input is higher, use it to keep a signal from dropping below another.",
+    "any", 2, 2, { "A", "B" }, { "First value", "Second value" }, NO_PARAMS, USABLE },
+  { "Clamp", "Modifier",
+    "Keeps the value between Min and Max",
+    "Values below Min give Min and values above Max give Max.",
+    "Min to Max", 1, 1, { "In" }, { "The value to keep in range" },
+    2, { "Min", "Max" }, { "The lowest value it gives", "The highest value it gives" }, { 0.0f, 1.0f }, USABLE },
+  { "Remap", "Modifier",
+    "Maps a value from one range to another",
+    "Meant to map In from the range In min to In max onto Out min to Out max.",
+    "any", NO_INPUTS, NO_PARAMS, false,
+    "It reads 5 inputs but a node can only hold 4, so it always gives 0 (Clamp, Multiply and Add can do the same)" },
+  { "Curve", "Modifier",
+    "Bends a 0 to 1 value with a power",
+    "Keeps In within 0 to 1 then raises it to Power. A Power above 1 holds back small values so only "
+    "big ones count, below 1 makes small values count for more.",
+    "0 to 1", 1, 1, { "In" }, { "The value to bend, kept within 0 to 1 first" },
+    1, { "Power", nullptr }, { "Above 1 holds back small values, below 1 boosts them", nullptr }, { 2.0f, 0.0f }, USABLE },
+  { "Smoothstep", "Modifier",
+    "A smooth 0 to 1 ramp between two edges",
+    "Gives 0 below Edge 0, 1 above Edge 1 and an S shaped ramp in between, a softer version of Threshold.",
+    "0 to 1", 1, 1, { "In" }, { "The value to ramp" },
+    2, { "Edge 0", "Edge 1" }, { "Where the ramp starts (gives 0 below this)", "Where the ramp ends (gives 1 above this)" },
+    { 0.0f, 1.0f }, USABLE },
+  { "Sin", "Modifier",
+    "The sine of the input, turns a rising value into a wave",
+    "Feed it a value that keeps rising (like Time x a small Constant) to get a smooth wave between -1 and 1.",
+    "-1 to 1", 1, 1, { "In" }, { "The angle in radians" }, NO_PARAMS, USABLE },
+  { "Cos", "Modifier",
+    "The cosine of the input, a wave like Sin but shifted",
+    "Like Sin but starts at 1 instead of 0.",
+    "-1 to 1", 1, 1, { "In" }, { "The angle in radians" }, NO_PARAMS, USABLE },
+  { "Threshold", "Modifier",
+    "1 when the input is above a level, otherwise 0",
+    "Turns a smooth signal into on or off, for example to switch an effect on only when shaking hard.",
+    "0 or 1", 1, 1, { "In" }, { "The value to test" },
+    1, { "Level", nullptr }, { "Gives 1 when In is above this", nullptr }, { 0.5f, 0.0f }, USABLE },
+  { "Greater", "Modifier",
+    "1 when A is bigger than B, otherwise 0",
+    "Compares two signals, like Threshold but the level can be another node.",
+    "0 or 1", 2, 2, { "A", "B" }, { "The value to test", "The value to compare with" }, NO_PARAMS, USABLE },
+  { "Less", "Modifier",
+    "1 when A is smaller than B, otherwise 0",
+    "Compares two signals, gives 1 when A is below B.",
+    "0 or 1", 2, 2, { "A", "B" }, { "The value to test", "The value to compare with" }, NO_PARAMS, USABLE },
+  { "Lerp", "Modifier",
+    "Moves from A to B as T goes from 0 to 1",
+    "Gives A when T is 0, B when T is 1 and in between for values between.",
+    "A to B", 3, 3, { "A", "B", "T" },
+    { "The value when T is 0", "The value when T is 1", "How far from A to B, 0 to 1" }, NO_PARAMS, USABLE },
+  { "Select", "Modifier",
+    "Picks Then or Else depending on If",
+    "Gives Then when If is above 0.5 and Else otherwise, use it with Threshold to switch between two signals.",
+    "Then or Else", 3, 3, { "If", "Then", "Else" },
+    { "Above 0.5 picks Then, otherwise Else", "The value when If is on", "The value when If is off" },
+    NO_PARAMS, USABLE },
+  // ===== outputs =====
+  { "Blend next mode", "Output",
+    "Fades the leds into the next mode",
+    OUTPUT_DETAILS "At 0 the current mode shows, at 1 the next mode shows and in between they are mixed.",
+    "0 to 1", OUTPUT_INPUTS, OUTPUT_PARAMS, USABLE },
+  { "Filter by next mode", "Output",
+    "Lets through only the colors the next mode also shows",
+    OUTPUT_DETAILS "The current mode is multiplied by the next mode's colors, so only light that both modes "
+    "share stays lit (red through blue goes dark, white through red stays red). The amount moves it from "
+    "the current mode alone at 0 to fully filtered at 1. Despite its name (MODE_ADD) it does not add the colors.",
+    "0 to 1", OUTPUT_INPUTS, OUTPUT_PARAMS, USABLE },
+  { "Brightness", "Output",
+    "Sets how bright the leds are",
+    OUTPUT_DETAILS "At 0 the leds are off and at 1 they are at full brightness.",
+    "0 to 1", OUTPUT_INPUTS, OUTPUT_PARAMS, USABLE },
+  { "Color shift", "Output",
+    "Shifts the colors of the leds",
+    OUTPUT_DETAILS "For now it dims the leds the same way Brightness does.",
+    "0 to 1", OUTPUT_INPUTS, OUTPUT_PARAMS, USABLE },
+  { "Swap leds", "Output",
+    "Moves the pattern around the leds",
+    OUTPUT_DETAILS "Each led shows what the one before it would, the higher the amount the further it moves. "
+    "On the Axon an amount from 0.5 up to just below 1 swaps the two leds, at 1 it has moved all the way round "
+    "so they are back where they started.",
+    "0 to 1", OUTPUT_INPUTS, OUTPUT_PARAMS, USABLE },
+};
+
+static_assert(sizeof(behaviourNodeInfos) / sizeof(behaviourNodeInfos[0]) == Behaviours::NODE_TYPE_COUNT,
+  "behaviourNodeInfos needs an entry for every behaviour node type");
+
+#undef NO_INPUTS
+#undef NO_PARAMS
+#undef USABLE
+#undef OUTPUT_INPUTS
+#undef OUTPUT_PARAMS
+#undef OUTPUT_DETAILS
+
+const BehaviourNodeInfo *Vortex::behaviourNodeInfo(uint8_t type)
+{
+  if (type < Behaviours::NODE_INPUT_START || type > Behaviours::NODE_FUNCTIONAL_END) {
+    return nullptr;
+  }
+  return &behaviourNodeInfos[type - Behaviours::NODE_INPUT_START];
+}
+
+float Vortex::behaviourNodeValue(uint8_t index)
+{
+  BehaviourNode *node = m_engine.behaviours().node(index);
+  if (!node) {
+    return 0.0f;
+  }
+  if (!Behaviours::isFunctional(node->type())) {
+    return node->evaluate();
+  }
+  // evaluating an output would change the leds, so work out the amount it
+  // applies the same way the output nodes do
+  if (!node->inputCount()) {
+    return 0.0f;
+  }
+  float amount = (node->input(0)->evaluate() - node->param1) * node->param2;
+  if (amount < 0.0f) amount = 0.0f;
+  if (amount > 1.0f) amount = 1.0f;
+  if (node->inputCount() > 1) {
+    amount *= node->input(1)->evaluate();
+    if (amount < 0.0f) amount = 0.0f;
+    if (amount > 1.0f) amount = 1.0f;
+  }
+  return amount;
+}
+#endif
 
 uint8_t Vortex::setLedCount(uint8_t count)
 {

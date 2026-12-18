@@ -84,6 +84,37 @@ class Mode;
 // json type is just nlohmann::json
 using json = nlohmann::json;
 
+#if ACCELEROMETER_ENABLE == 1
+// A description of a behaviour node type for editors to show, the firmware
+// has no room for text so it lives here, see Vortex::behaviourNodeInfo()
+struct BehaviourNodeInfo
+{
+  // short display name
+  const char *name;
+  // "Input" (reads the sensor or time), "Modifier" (shapes values) or
+  // "Output" (changes the leds)
+  const char *kind;
+  // one line of what it does, and a longer explanation
+  const char *summary;
+  const char *details;
+  // the values it gives (for outputs the amount it applies)
+  const char *range;
+  // the input slots, the first requiredInputs must be connected
+  uint8_t numInputs;
+  uint8_t requiredInputs;
+  const char *inputNames[MAX_BEHAVIOUR_INPUTS];
+  const char *inputHelp[MAX_BEHAVIOUR_INPUTS];
+  // the params it uses (param1, param2) and good starting values
+  uint8_t numParams;
+  const char *paramNames[2];
+  const char *paramHelp[2];
+  float paramDefaults[2];
+  // false if the node can't work right now, unusableReason says why
+  bool usable;
+  const char *unusableReason;
+};
+#endif
+
 // Vortex Engine wrapper class, use this to interface with
 // the vortex engine as much as possible
 class Vortex
@@ -207,6 +238,15 @@ public:
   // held until changed so feed new readings to simulate motion and set it back
   // to (0, 0, 1000) to come to rest
   void setAccelerometer(int32_t x_mg, int32_t y_mg, int32_t z_mg);
+
+#if ACCELEROMETER_ENABLE == 1
+  // the description of a behaviour node type, or nullptr if it isn't one
+  static const BehaviourNodeInfo *behaviourNodeInfo(uint8_t type);
+  // the value a behaviour node gives right now, for an output node this is
+  // the amount (0 to 1) it applies to the leds. This evaluates the node so a
+  // Random node moves on to its next value
+  float behaviourNodeValue(uint8_t index);
+#endif
 
   // functions to operate on the current mode selection
   uint32_t curModeIndex();
