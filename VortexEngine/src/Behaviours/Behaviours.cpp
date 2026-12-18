@@ -67,10 +67,17 @@ void Behaviours::update()
   m_engine.leds().stashAll(m_modeLeds);
   m_modeLedsTime = m_engine.time().getCurtime();
   m_haveModeLeds = true;
-  for (uint8_t i = 0; i < m_nodeCount; i++) {
-    auto &node = m_nodes[i];
-    if (node && isFunctional(node->type())) {
-      node->evaluate();
+  // the outputs that mix in the other mode go first, then the ones that change
+  // the leds as they are (brightness, color, pattern shift) so those apply to
+  // the mixed result. Otherwise a blend after a brightness shift would mix in
+  // the other mode at full brightness
+  for (uint8_t pass = 0; pass < 2; pass++) {
+    bool mixing = (pass == 0);
+    for (uint8_t i = 0; i < m_nodeCount; i++) {
+      auto &node = m_nodes[i];
+      if (node && isFunctional(node->type()) && isModeMixing(node->type()) == mixing) {
+        node->evaluate();
+      }
     }
   }
 }

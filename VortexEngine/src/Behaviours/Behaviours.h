@@ -156,6 +156,12 @@ public:
   static bool isInput(NodeType type) { return getSubtype(type) == SUBTYPE_INPUT; }
   static bool isModifier(NodeType type) { return getSubtype(type) == SUBTYPE_MODIFIER; }
   static bool isFunctional(NodeType type) { return getSubtype(type) == SUBTYPE_FUNCTIONAL; }
+  // the functional nodes that mix the other mode into the leds, these apply
+  // before the rest of the functional nodes
+  static bool isModeMixing(NodeType type)
+  {
+    return type == NODE_FUNCTIONAL_MODE_BLEND || type == NODE_FUNCTIONAL_MODE_ADD;
+  }
 
 private:
   // reference to engine

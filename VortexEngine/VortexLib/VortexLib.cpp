@@ -1494,6 +1494,9 @@ void Vortex::setAccelerometer(int32_t x_mg, int32_t y_mg, int32_t z_mg)
   { 0.0f, 1.0f }
 #define OUTPUT_DETAILS "The Amount input sets how strong the effect is: (Amount - Start) x Gain, kept within 0 to 1, " \
   "then multiplied by Scale if it is connected. "
+// the outputs that mix in the next mode apply before the others
+#define MIXING_NOTE " It applies before Brightness, Color shift and Swap leds, so those change the mixed result."
+#define AFTER_MIXING_NOTE " It applies after Blend and Filter by next mode, so it changes the mixed result."
 
 // in the order of Behaviours::NodeType starting at NODE_INPUT_START
 static const BehaviourNodeInfo behaviourNodeInfos[] = {
@@ -1647,27 +1650,27 @@ static const BehaviourNodeInfo behaviourNodeInfos[] = {
   // ===== outputs =====
   { "Blend next mode", "Output",
     "Fades the leds into the next mode",
-    OUTPUT_DETAILS "At 0 the current mode shows, at 1 the next mode shows and in between they are mixed.",
+    OUTPUT_DETAILS "At 0 the current mode shows, at 1 the next mode shows and in between they are mixed." MIXING_NOTE,
     "0 to 1", OUTPUT_INPUTS, OUTPUT_PARAMS, USABLE },
   { "Filter by next mode", "Output",
     "Lets through only the colors the next mode also shows",
     OUTPUT_DETAILS "The current mode is multiplied by the next mode's colors, so only light that both modes "
     "share stays lit (red through blue goes dark, white through red stays red). The amount moves it from "
-    "the current mode alone at 0 to fully filtered at 1. Despite its name (MODE_ADD) it does not add the colors.",
+    "the current mode alone at 0 to fully filtered at 1. Despite its name (MODE_ADD) it does not add the colors." MIXING_NOTE,
     "0 to 1", OUTPUT_INPUTS, OUTPUT_PARAMS, USABLE },
   { "Brightness", "Output",
     "Sets how bright the leds are",
-    OUTPUT_DETAILS "At 0 the leds are off and at 1 they are at full brightness.",
+    OUTPUT_DETAILS "At 0 the leds are off and at 1 they are at full brightness." AFTER_MIXING_NOTE,
     "0 to 1", OUTPUT_INPUTS, OUTPUT_PARAMS, USABLE },
   { "Color shift", "Output",
     "Shifts the colors of the leds",
-    OUTPUT_DETAILS "For now it dims the leds the same way Brightness does.",
+    OUTPUT_DETAILS "For now it dims the leds the same way Brightness does." AFTER_MIXING_NOTE,
     "0 to 1", OUTPUT_INPUTS, OUTPUT_PARAMS, USABLE },
   { "Swap leds", "Output",
     "Moves the pattern around the leds",
     OUTPUT_DETAILS "Each led shows what the one before it would, the higher the amount the further it moves. "
     "On the Axon an amount from 0.5 up to just below 1 swaps the two leds, at 1 it has moved all the way round "
-    "so they are back where they started.",
+    "so they are back where they started." AFTER_MIXING_NOTE,
     "0 to 1", OUTPUT_INPUTS, OUTPUT_PARAMS, USABLE },
 };
 
@@ -1680,6 +1683,8 @@ static_assert(sizeof(behaviourNodeInfos) / sizeof(behaviourNodeInfos[0]) == Beha
 #undef OUTPUT_INPUTS
 #undef OUTPUT_PARAMS
 #undef OUTPUT_DETAILS
+#undef MIXING_NOTE
+#undef AFTER_MIXING_NOTE
 
 const BehaviourNodeInfo *Vortex::behaviourNodeInfo(uint8_t type)
 {
