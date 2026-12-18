@@ -378,6 +378,10 @@ void VortexEngine::runMainLogic()
   }
 
   // otherwise just play the modes
+#if ACCELEROMETER_ENABLE == 1
+  // undo the behaviours of last tick, see Behaviours::restoreModeLeds
+  Behaviours::restoreModeLeds();
+#endif
   Modes::play();
 
 #if ACCELEROMETER_ENABLE == 1

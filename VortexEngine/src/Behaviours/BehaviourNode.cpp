@@ -168,13 +168,8 @@ float NodeModeBlend::evaluate()
   LedStash currentLeds;
   Leds::stashAll(currentLeds);
 
-  Leds::clearAll();
-
-  Mode &other = Behaviours::otherMode();
-  other.play();
-
   LedStash otherLeds;
-  Leds::stashAll(otherLeds);
+  Behaviours::playOtherMode(otherLeds);
 
   LedStash blended;
   LedStash::blendStashes(blended, currentLeds, otherLeds, finalBlend);
@@ -346,13 +341,8 @@ float NodeModeAdd::evaluate()
   LedStash currentLeds;
   Leds::stashAll(currentLeds);
 
-  Leds::clearAll();
-
-  Mode &other = Behaviours::otherMode();
-  other.play();
-
   LedStash otherLeds;
-  Leds::stashAll(otherLeds);
+  Behaviours::playOtherMode(otherLeds);
 
   LedStash result;
 

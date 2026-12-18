@@ -6,6 +6,7 @@
 #include "../Serial/ByteStream.h"
 #include "../VortexConfig.h"
 #include "../Modes/Mode.h"
+#include "../Leds/LedStash.h"
 
 class BehaviourNode;
 
@@ -108,6 +109,18 @@ public:
 
   static void update();
 
+  // Patterns only draw their leds when they change, so the effects can't be
+  // applied to the led buffer in place or they would pile up every tick (a
+  // brightness of 0.5 would halve the leds again each tick until they are off).
+  // update() keeps what the mode drew and this puts it back, call it right
+  // before playing the mode that the behaviours are applied to
+  static void restoreModeLeds();
+
+  // play the other mode on its own leds (for the same reason as above it
+  // keeps its own copy of what it drew) and stash the result in out, this
+  // leaves the led buffer holding the other mode's leds
+  static void playOtherMode(LedStash &out);
+
   static bool serialize(ByteStream &stream);
   static bool unserialize(ByteStream &stream);
 
@@ -141,6 +154,13 @@ public:
   static bool isModifier(NodeType type) { return getSubtype(type) == SUBTYPE_MODIFIER; }
   static bool isFunctional(NodeType type) { return getSubtype(type) == SUBTYPE_FUNCTIONAL; }
 
+  // the functional nodes that mix the other mode into the leds, these apply
+  // before the rest of the functional nodes
+  static bool isModeMixing(NodeType type)
+  {
+    return type == NODE_FUNCTIONAL_MODE_BLEND || type == NODE_FUNCTIONAL_MODE_ADD;
+  }
+
 private:
 
   static BehaviourNode *createNodeByType(NodeType type);
@@ -148,6 +168,15 @@ private:
   static BehaviourNode *m_nodes[MAX_BEHAVIOUR_NODES];
   static uint8_t m_nodeCount;
   static Mode m_otherMode;
+
+  // what the mode drew before the effects were applied, and the tick
+  static LedStash m_modeLeds;
+  static uint32_t m_modeLedsTime;
+  static bool m_haveModeLeds;
+
+  // what the other mode drew last
+  static LedStash m_otherLeds;
+  static bool m_haveOtherLeds;
 };
 
 #endif

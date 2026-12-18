@@ -436,6 +436,8 @@ void EditorConnection::showEditor()
     Leds::blinkAll(250, 150, RGB_WHITE0);
     break;
   case STATE_IDLE:
+    // undo the behaviours of last tick, see Behaviours::restoreModeLeds
+    Behaviours::restoreModeLeds();
     m_previewMode.play();
     Behaviours::update();
     break;

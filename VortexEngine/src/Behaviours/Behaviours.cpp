@@ -4,12 +4,19 @@
 #include "../VortexEngine.h"
 #include "../Modes/Modes.h"
 #include "../Storage/Storage.h"
+#include "../Time/TimeControl.h"
+#include "../Leds/Leds.h"
 
 #include <string.h>
 
 BehaviourNode *Behaviours::m_nodes[MAX_BEHAVIOUR_NODES];
 uint8_t Behaviours::m_nodeCount = 0;
 Mode Behaviours::m_otherMode;
+LedStash Behaviours::m_modeLeds;
+uint32_t Behaviours::m_modeLedsTime = 0;
+bool Behaviours::m_haveModeLeds = false;
+LedStash Behaviours::m_otherLeds;
+bool Behaviours::m_haveOtherLeds = false;
 
 bool Behaviours::init()
 {
@@ -37,12 +44,61 @@ void Behaviours::cleanup()
 
 void Behaviours::update()
 {
+  bool anyFunctional = false;
   for (uint8_t i = 0; i < m_nodeCount; i++) {
-    auto &node = m_nodes[i];
-    if (node && isFunctional(node->type())) {
-      node->evaluate();
+    if (m_nodes[i] && isFunctional(m_nodes[i]->type())) {
+      anyFunctional = true;
+      break;
     }
   }
+  if (!anyFunctional) {
+    m_haveModeLeds = false;
+    return;
+  }
+  // keep what the mode drew so it can be put back before it plays next tick
+  Leds::stashAll(m_modeLeds);
+  m_modeLedsTime = Time::getCurtime();
+  m_haveModeLeds = true;
+  // the outputs that mix in the other mode go first, then the ones that change
+  // the leds as they are (brightness, color, pattern shift) so those apply to
+  // the mixed result. Otherwise a blend after a brightness shift would mix in
+  // the other mode at full brightness
+  for (uint8_t pass = 0; pass < 2; pass++) {
+    bool mixing = (pass == 0);
+    for (uint8_t i = 0; i < m_nodeCount; i++) {
+      auto &node = m_nodes[i];
+      if (node && isFunctional(node->type()) && isModeMixing(node->type()) == mixing) {
+        node->evaluate();
+      }
+    }
+  }
+}
+
+void Behaviours::restoreModeLeds()
+{
+  if (!m_haveModeLeds) {
+    return;
+  }
+  m_haveModeLeds = false;
+  // only if it was stashed on the tick right before this one, otherwise
+  // something else (a menu) has drawn since and this would be stale
+  if (Time::getCurtime() != m_modeLedsTime + 1) {
+    return;
+  }
+  Leds::restoreAll(m_modeLeds);
+}
+
+void Behaviours::playOtherMode(LedStash &out)
+{
+  if (m_haveOtherLeds) {
+    Leds::restoreAll(m_otherLeds);
+  } else {
+    Leds::clearAll();
+  }
+  m_otherMode.play();
+  Leds::stashAll(m_otherLeds);
+  m_haveOtherLeds = true;
+  Leds::stashAll(out);
 }
 
 bool Behaviours::serialize(ByteStream &stream)
@@ -176,6 +232,8 @@ void Behaviours::copyNextMode()
   if (nextMode) {
     // take copy of next mode
     m_otherMode = *nextMode;
+    // it starts over so it hasn't drawn anything yet
+    m_haveOtherLeds = false;
   }
   // go back
   Modes::previousMode();
