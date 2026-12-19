@@ -9,6 +9,7 @@
 #include "Wireless/IRConfig.h"
 #include "Wireless/VLConfig.h"
 #include "Wireless/Bluetooth.h"
+#include "Wireless/GroupSync.h"
 #include "Storage/Storage.h"
 #include "Buttons/Buttons.h"
 #include "Time/TimeControl.h"
@@ -110,6 +111,16 @@ bool VortexEngine::init()
     return false;
   }
 #endif
+#if GROUP_SYNC_ENABLE == 1
+  if (!GroupSync::init()) {
+    // keep going without it, the device just won't sync with others
+    DEBUG_LOG("Group sync failed to initialize");
+#if GROUP_SYNC_DEBUG == 1
+    // show it on the leds so it can be seen without serial
+    Leds::holdAll(RGB_RED);
+#endif
+  }
+#endif
 
 #if COMPRESSION_TEST == 1
   compressionTest();
@@ -136,6 +147,9 @@ void VortexEngine::cleanup()
   // NOTE: the embedded doesn't actually cleanup,
   //       but the test frameworks do
 #ifdef VORTEX_LIB
+#if GROUP_SYNC_ENABLE == 1
+  GroupSync::cleanup();
+#endif
 #if BLUETOOTH_ENABLE == 1
   Bluetooth::cleanup();
 #endif
@@ -195,6 +209,11 @@ void VortexEngine::tick()
 #if ACCELEROMETER_ENABLE == 1
   // sample and update the accelerometer
   Accelerometer::update();
+#endif
+
+#if GROUP_SYNC_ENABLE == 1
+  // cycle with the rest of the group, and tell them when this device cycles
+  GroupSync::update();
 #endif
 
   // run the main logic for the engine
@@ -258,6 +277,7 @@ void VortexEngine::runMainLogic()
     return;
   }
 
+#if ENABLE_EDITOR_CONNECTION == 1
   // check for serial first before anything
   bool shouldOpenEditor = SerialComs::checkSerial();
 
@@ -277,6 +297,7 @@ void VortexEngine::runMainLogic()
       Menus::openMenu(MENU_EDITOR_CONNECTION);
     }
   }
+#endif
 
 #if BLUETOOTH_ENABLE == 1
   // if the bluetooth is still initialized
@@ -449,6 +470,11 @@ void VortexEngine::enterSleep(bool save)
   // Enable wake on interrupt for the button
   g_pButton->enableWake();
   m_sleeping = true;
+#if GROUP_SYNC_ENABLE == 1
+  // turn the radio off while asleep, waking restarts the device which turns
+  // it back on
+  GroupSync::cleanup();
+#endif
   // TODO: enable sleep
   //esp_deep_sleep_start();
   esp_light_sleep_start();

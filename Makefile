@@ -7,7 +7,7 @@ ARDUINO_CLI_BIN = $$(if [ -x ./bin/arduino-cli ]; then echo ./bin/arduino-cli; e
 ARDUINO_CLI = $(ARDUINO_CLI_BIN) --verbose
 
 # Match your local Arduino build options exactly
-BOARD = esp32:esp32:XIAO_ESP32C3:CDCOnBoot=default,PartitionScheme=default,CPUFreq=160,FlashMode=qio,FlashFreq=80,FlashSize=4M,UploadSpeed=921600,DebugLevel=none,EraseFlash=none
+BOARD = esp32:esp32:XIAO_ESP32C3:CDCOnBoot=default,PartitionScheme=huge_app,CPUFreq=160,FlashMode=qio,FlashFreq=80,FlashSize=4M,UploadSpeed=921600,DebugLevel=none,EraseFlash=none
 
 # Pin esp32 core to match local
 ESP32_CORE_VERSION = 3.0.4

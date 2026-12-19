@@ -340,6 +340,10 @@
 // Enable Bluetooth
 //
 // Turn this on to enable Bluetooth functionality
+//
+// NOTE: while bluetooth is on the wifi radio is forced into power saving which
+//       can miss group sync broadcasts, group sync turns power saving off once
+//       bluetooth shuts down
 #define BLUETOOTH_ENABLE            1
 
 // Bluetooth Broadcast Time
@@ -351,6 +355,39 @@
 //
 // The name of the device broadcast over Bluetooth for connection
 #define BLUETOOTH_BROADCAST_NAME    "Vortex " VORTEX_NAME
+
+// Enable Group Sync
+//
+// PROTOTYPE: Links a group of devices over ESP-NOW (a connectionless protocol
+// on the wifi radio), changing the mode on one device cycles the others to
+// their next mode too. This is separate from IR/VL mode sharing
+#define GROUP_SYNC_ENABLE           1
+
+// Group Sync Channel
+//
+// The wifi channel every device in the group listens on (1 - 13)
+#define GROUP_SYNC_CHANNEL          1
+
+// Group Sync Transmit Power
+//
+// The wifi transmit power for group sync, in the arduino wifi_power_t steps
+// (WIFI_POWER_8_5dBm, WIFI_POWER_11dBm ... WIFI_POWER_19_5dBm). Small ESP32-C3
+// boards with a poorly matched antenna often can't send or receive at the
+// default full power, a lower power usually works better on them
+#define GROUP_SYNC_TX_POWER         WIFI_POWER_8_5dBm
+
+// Group Sync Default Group
+//
+// PROTOTYPE: there is no pairing yet, every device joins this group. Devices
+// ignore packets from any other group so later on pairing just picks a new id
+#define GROUP_SYNC_DEFAULT_GROUP    0x41584F4E
+
+// Group Sync Debug
+//
+// Print sync stats over serial every couple seconds (packets sent and
+// received, or why the radio didn't start). The prints are skipped while the
+// editor is connected so they don't get mixed into the editor's traffic
+#define GROUP_SYNC_DEBUG            1
 
 // Enable Accelerometer
 //
@@ -660,6 +697,11 @@
 // This only allows Bluetooth to be enabled on embedded platforms
 #ifndef VORTEX_EMBEDDED
 #undef BLUETOOTH_ENABLE
+#endif
+
+// Group sync needs the wifi radio so it's only on embedded platforms
+#ifndef VORTEX_EMBEDDED
+#undef GROUP_SYNC_ENABLE
 #endif
 
 // The test framework needs brighter menu colors can't really see them on the screen

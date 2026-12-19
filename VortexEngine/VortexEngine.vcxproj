@@ -155,6 +155,7 @@
     <ClCompile Include="src\Colors\ColorTypes.cpp" />
     <ClCompile Include="src\Sensor\Accelerometer.cpp" />
     <ClCompile Include="src\Wireless\Bluetooth.cpp" />
+    <ClCompile Include="src\Wireless\GroupSync.cpp" />
     <ClCompile Include="src\Wireless\IRReceiver.cpp" />
     <ClCompile Include="src\Wireless\IRSender.cpp" />
     <ClCompile Include="src\Leds\Leds.cpp" />
@@ -228,6 +229,7 @@
     <ClInclude Include="src\Colors\ColorTypes.h" />
     <ClInclude Include="src\Sensor\Accelerometer.h" />
     <ClInclude Include="src\Wireless\Bluetooth.h" />
+    <ClInclude Include="src\Wireless\GroupSync.h" />
     <ClInclude Include="src\Wireless\IRConfig.h" />
     <ClInclude Include="src\Wireless\IRReceiver.h" />
     <ClInclude Include="src\Wireless\IRSender.h" />

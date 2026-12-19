@@ -57,6 +57,7 @@ private:
   void writeData(ByteStream &buffer);
   void writeData(const char *message);
   bool isConnected();
+  bool isConnectedReal();
 
   enum EditorConnectionState {
     // the editor is not connected
@@ -142,6 +143,9 @@ private:
   uint8_t m_numModesToReceive;
   // internal return value tracker
   ReturnCode m_rv;
+
+  // whether the editor is connected over bluetooth instead of serial
+  bool m_isBluetooth;
 };
 
 #endif
