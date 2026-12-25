@@ -197,6 +197,11 @@ void VortexEngine::tick()
       wakeup();
     }
 #endif
+#ifdef VORTEX_EMBEDDED
+    // woke up (or failed to sleep) without a press, for example from noise or a
+    // bounce on the button, go back to sleep instead of idling at full power
+    esp_light_sleep_start();
+#endif
     return;
   }
 
@@ -523,13 +528,23 @@ void VortexEngine::enterSleep(bool save)
   // Enable wake on interrupt for the button
   g_pButton->enableWake();
   m_sleeping = true;
+  // turn everything off while asleep, waking restarts the device which turns
+  // it all back on
+#if BLUETOOTH_ENABLE == 1
+  // still running if the device sleeps before the broadcast time is over,
+  // which is always the case when the device is locked
+  Bluetooth::cleanup();
+#endif
 #if GROUP_SYNC_ENABLE == 1
-  // turn the radio off while asleep, waking restarts the device which turns
-  // it back on
   GroupSync::cleanup();
 #endif
-  // TODO: enable sleep
-  //esp_deep_sleep_start();
+#if ACCELEROMETER_ENABLE == 1
+  Accelerometer::cleanup();
+#endif
+  // cut power to the leds, they draw current even when they are black
+  enableMOSFET(false);
+  // NOTE: deep sleep would use less power but the ESP32-C3 can only wake from
+  // it with GPIO 0-5 and the button is on GPIO 9
   esp_light_sleep_start();
 #else
   // enable the sleep bool
@@ -557,6 +572,9 @@ void VortexEngine::enableMOSFET(bool enabled)
 {
   pinMode(MOSFET_PIN, OUTPUT);
   digitalWrite(MOSFET_PIN, enabled ? HIGH : LOW);
+  // by default all pins are left floating during light sleep, keep driving this
+  // one so that the mosfet really stays off
+  gpio_sleep_sel_dis(MOSFET_PIN);
 }
 #endif
 
