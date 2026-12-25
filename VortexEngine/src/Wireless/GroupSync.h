@@ -23,20 +23,29 @@ class ByteStream;
 //
 // Turning on again: a saved host starts in pairing already hosting its saved
 // group, it saves the id of every guest so it knows them when they come back
-// (even if they join like they're new) and gives them their old index. A
-// saved guest asks its host to take it back, if the host doesn't answer it
-// fails like above. Returning and new guests wait for the host's long click,
+// (even if they join like they're new). First it blinks and pings the group
+// for a couple seconds, guests that answer keep their index and the rest are
+// marked inactive. An inactive guest that joins again gets the lowest inactive
+// index instead of its old one, so guests can be put in a new order by turning
+// them off and joining them one by one. A saved guest asks its host to take it
+// back, if the host doesn't answer it fails like above. Returning and new guests wait for the host's long click,
 // then the whole group runs the wave together. A guest coming back to a host
 // that's already running goes straight back in.
 //
 // Solo: holding as long as it takes to open the menus during pairing skips
 // pairing for good, the device runs on its own with the wireless off.
 //
+// The host's beacons and commands list the active guests, a guest that isn't in
+// its place on the list (it was out of range for the pings) joins again.
+//
 // Commands: after pairing the host sends commands to the guests. Each command
-// carries a bit for every guest the host hasn't heard back from, the host
-// keeps sending it until every bit is cleared (it never gives up, only a newer
-// command replaces it) and each guest keeps answering for as long as its bit
-// is still set. A command can be delayed so every device runs it at the same
+// carries a bit for every active guest the host hasn't heard back from, the host
+// keeps sending it until every bit is cleared, a newer command replaces it or
+// it times out after a couple seconds, and each guest keeps answering for as
+// long as its bit is still set. Guests that didn't answer by the timeout are
+// marked inactive until they join again, while there are any the host keeps
+// sending a slow beacon so they can. A guest that joins while the host is running
+// is sent the current mode, in case it missed a command. A command can be delayed so every device runs it at the same
 // moment.
 //
 // Re-pairing: holding the button for GROUP_SYNC_RESET_TIME forgets the group
@@ -101,7 +110,9 @@ public:
 
 private:
   enum PacketType : uint8_t {
-    // host -> all: the group id and the ids of every device that joined
+    // host -> all: the group id and the ids of every active device, command is
+    // 1 if the host is pairing (new guests can join) or 0 if it's running and
+    // only waiting for its inactive guests
     PACKET_BEACON = 1,
     // guest -> host: add me to the group (senderIndex 0) or take me back
     // after turning on again (senderIndex is the saved index)
@@ -113,6 +124,11 @@ private:
     PACKET_COMMAND,
     // guest -> host: heard the command in seq
     PACKET_ACK,
+    // host -> guests: who is on, pending has a bit for each guest that hasn't
+    // answered yet
+    PACKET_PING,
+    // guest -> host: still on
+    PACKET_PONG,
   };
 
   enum State : uint8_t {
@@ -149,7 +165,7 @@ private:
     uint8_t groupSize;
     // command: the command id, ack: the command being answered
     uint16_t seq;
-    // command: a bit for each guest index the host hasn't heard from
+    // command, ping: a bit for each guest index the host hasn't heard from
     uint16_t pending;
     // command: what to do, when (ms from now) and its argument
     uint8_t command;
@@ -157,6 +173,8 @@ private:
     uint8_t targetIndex;
     uint16_t delayMs;
     uint32_t arg;
+    // beacon, command: the id of each device by index, 0 if it's inactive
+    uint32_t members[GROUP_SYNC_MAX_DEVICES];
   };
 
   // a received packet waiting to be handled in update()
@@ -170,6 +188,11 @@ private:
   static void handleCommand(const Packet &p);
   static void runCommand(Command cmd, uint32_t arg);
   static void finishPairing(bool celebrate);
+  static uint16_t guestBits();
+  static void updatePing();
+  static uint8_t reassignIndex(uint8_t index);
+  static bool checkMembership(const Packet &p);
+  static void fillMembers(Packet &p);
   static void becomeHost();
   static void startJoining();
   static void failJoin();
@@ -206,8 +229,22 @@ private:
   static State m_state;
   // host: the id of each device by index
   static uint32_t m_members[GROUP_SYNC_MAX_DEVICES];
+  // host: a bit for each guest index that is active, the rest didn't answer
+  // the pings and their indexes are free for the next inactive guest to join
+  static uint16_t m_active;
+  // host: whether it's pinging the saved group, whether the first ping went
+  // out yet, and when to stop
+  static bool m_pinging;
+  static bool m_pingStarted;
+  static uint32_t m_pingUntil;
+  // guest: the answer to a ping waiting to go out
+  static bool m_pongPending;
+  static uint32_t m_pongAt;
   // guest: asking the saved host to take it back, and when to give up joining
   static bool m_rejoin;
+  // guest: the host it's trying to join is already running, it only takes back
+  // guests it knows so keep looking for one that's pairing
+  static bool m_hostRunning;
   static uint32_t m_joinDeadline;
   // when the red failed-to-join flash ends, in millis
   static uint32_t m_failUntil;
@@ -221,6 +258,7 @@ private:
   // host: the command being sent until every guest answers
   static Packet m_cmdPacket;
   static uint32_t m_cmdNextSend;
+  static uint32_t m_cmdUntil;
   static uint32_t m_cmdRunAt;
   static uint16_t m_cmdSeq;
 
