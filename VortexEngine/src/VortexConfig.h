@@ -38,7 +38,7 @@
 
 // the engine flavour, this should change for each device/flavour
 // of the engine that branches off from the main indefinitely
-#define VORTEX_NAME "Core"
+#define VORTEX_NAME "Axon"
 
 // the full name of this build for ex:
 //    Vortex Engine v1.0 'Igneous' (built Tue Jan 31 19:03:55 2023)
@@ -179,7 +179,7 @@
 //
 // The starting default global brightness if there is no savefile
 // present The maximum value is 255
-#define DEFAULT_BRIGHTNESS    185
+#define DEFAULT_BRIGHTNESS    255
 
 // Max Modes
 //
@@ -197,7 +197,7 @@
 // This should not be set to 0, it should be a specific maximum for
 // each separate device
 //
-#define MAX_MODES             13
+#define MAX_MODES             16
 
 // Default Tickrate in Ticks Per Second (TPS)
 //
@@ -335,7 +335,84 @@
 // Serial Baud Rate
 //
 // The serial connection baud rate for the editor and anything else serial
-#define SERIAL_BAUD_RATE            9600
+#define SERIAL_BAUD_RATE            115200
+
+// Enable Bluetooth
+//
+// Turn this on to enable Bluetooth functionality
+//
+// NOTE: while bluetooth is on the wifi radio is forced into power saving which
+//       can miss group sync broadcasts, group sync turns power saving off once
+//       bluetooth shuts down
+#define BLUETOOTH_ENABLE            1
+
+// Bluetooth Broadcast Time
+//
+// The number of seconds after startup the Bluetooth module will broadcast
+#define BLUETOOTH_BROADCAST_SECONDS 10
+
+// Bluetooth Broadcast Name
+//
+// The name of the device broadcast over Bluetooth for connection
+#define BLUETOOTH_BROADCAST_NAME    "Vortex " VORTEX_NAME
+
+// Enable Group Sync
+//
+// PROTOTYPE: Links a group of devices over ESP-NOW (a connectionless protocol
+// on the wifi radio). An unpaired device starts in a pairing state where a
+// long click makes it the host and a short click makes it a guest, after
+// pairing the host sends commands (like switching modes) to the guests and
+// each device only shows its own slice of the leds. This is separate from
+// IR/VL mode sharing
+#define GROUP_SYNC_ENABLE           1
+
+// Group Sync Channel
+//
+// The wifi channel every device in the group listens on (1 - 13)
+#define GROUP_SYNC_CHANNEL          1
+
+// Group Sync Transmit Power
+//
+// The wifi transmit power for group sync, in the arduino wifi_power_t steps
+// (WIFI_POWER_8_5dBm, WIFI_POWER_11dBm ... WIFI_POWER_19_5dBm). Small ESP32-C3
+// boards with a poorly matched antenna often can't send or receive at the
+// default full power, a lower power usually works better on them
+#define GROUP_SYNC_TX_POWER         WIFI_POWER_8_5dBm
+
+// Group Sync Max Devices
+//
+// The most devices in one group including the host, the host tracks which
+// guests answered with one bit each so this can't be more than 16
+#define GROUP_SYNC_MAX_DEVICES      16
+
+// Group Sync Reset Time
+//
+// Holding the button this long (milliseconds) forgets the group (or solo)
+// and turns the device off, it starts in pairing when it turns back on. This is past the
+// force sleep time so the leds go off first, then blink dim red once letting
+// go will reset the group
+#define GROUP_SYNC_RESET_TIME       10000
+
+// Group Sync Physical Leds
+//
+// The leds each device actually has, LED_COUNT is the leds of the whole
+// picture. A paired device plays modes on all LED_COUNT leds but only shows
+// the slice of GROUP_SYNC_PHYSICAL_LEDS at its index in the group, so each
+// device is one piece of a multi-led mode (devices past the last slice wrap
+// back around to the first)
+#define GROUP_SYNC_PHYSICAL_LEDS    2
+
+// Enable Accelerometer
+//
+// Controls whether the acclerometer logic is enabled and included
+#define ACCELEROMETER_ENABLE        1
+
+// Behaviour System Control
+//
+// Some configurations for behaviour system, the max number of nodes and the
+// max number of inputs per node
+#define MAX_BEHAVIOUR_NODES         32
+#define MAX_BEHAVIOUR_INPUTS        4
 
 // ===================================================================
 //  Boolean Configurations (0 or 1)
@@ -371,7 +448,7 @@
 // operators in embedded environments where they aren't normally available.
 // Turn this off if the framework/hardware being targetted offers new/delete
 // and enable it if new/delete are unavailable.
-#define CPP_MEMORY_OPERATORS  1
+#define CPP_MEMORY_OPERATORS  0
 
 // Variable Tickrate
 //
@@ -587,6 +664,9 @@
 // set the global brightness of the chromalinked duo
 #define EDITOR_VERB_SET_CHROMA_BRIGHTNESS "N"
 
+// set behaviours
+#define EDITOR_VERB_SET_BEHAVIOUR         "O"
+
 // ===================================================================
 //  Manually Configured Sizes
 //
@@ -626,6 +706,16 @@
 #ifdef VORTEX_LIB
 #undef VORTEX_SLIM
 #define VORTEX_SLIM 0
+
+// This only allows Bluetooth to be enabled on embedded platforms
+#ifndef VORTEX_EMBEDDED
+#undef BLUETOOTH_ENABLE
+#endif
+
+// Group sync needs the wifi radio so it's only on embedded platforms
+#ifndef VORTEX_EMBEDDED
+#undef GROUP_SYNC_ENABLE
+#endif
 
 // The test framework needs brighter menu colors can't really see them on the screen
 #undef RGB_MENU_RANDOMIZER

@@ -5,6 +5,8 @@
 #include "../../Leds/Leds.h"
 #include "../../Log/Log.h"
 
+// NOTE: blinkOn() walks this for all LED_COUNT leds so it must have exactly
+//       LED_COUNT entries (the axon plays modes on 10 leds)
 const LedPos VortexWipePattern::ledStepPositions[] = {
   LED_9,
   LED_7,
@@ -43,6 +45,8 @@ void VortexWipePattern::init()
 
 void VortexWipePattern::blinkOn()
 {
+  static_assert(sizeof(ledStepPositions) / sizeof(ledStepPositions[0]) == LED_COUNT,
+    "VortexWipe needs a step position for every led");
   for (int index = 0; index < m_progress; ++index) {
     Leds::setIndex(ledStepPositions[index], m_colorset.peekNext());
   }

@@ -49,6 +49,7 @@ private:
   ReturnCode receiveDemoMode();
   ReturnCode receiveMessage(const char *message);
   ReturnCode receiveBrightness();
+  ReturnCode receiveBehaviour();
   ReturnCode receiveModeVL();
   void showReceiveModeVL();
   bool detectConnection();
@@ -56,6 +57,7 @@ private:
   void writeData(ByteStream &buffer);
   void writeData(const char *message);
   bool isConnected();
+  bool isConnectedReal();
 
   enum EditorConnectionState {
     // the editor is not connected
@@ -114,6 +116,10 @@ private:
 
     // get global brightness
     STATE_GET_GLOBAL_BRIGHTNESS,
+
+    // set behaviour
+    STATE_SET_BEHAVIOUR,
+    STATE_SET_BEHAVIOUR_RECEIVE,
   };
 
   struct CommandState
@@ -137,6 +143,9 @@ private:
   uint8_t m_numModesToReceive;
   // internal return value tracker
   ReturnCode m_rv;
+
+  // whether the editor is connected over bluetooth instead of serial
+  bool m_isBluetooth;
 };
 
 #endif

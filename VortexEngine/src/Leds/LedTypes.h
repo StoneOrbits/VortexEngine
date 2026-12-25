@@ -13,6 +13,10 @@ enum LedPos : uint8_t
   LED_FIRST = 0,
 
   // LED constants for each led
+  //
+  // NOTE: the axon only has 2 leds but it plays modes on 10 so a group of
+  //       devices can each show a slice of the whole picture, see the group
+  //       sync settings in VortexConfig.h
   LED_0 = LED_FIRST,
   LED_1,
   LED_2,
