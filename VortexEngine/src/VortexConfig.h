@@ -359,8 +359,11 @@
 // Enable Group Sync
 //
 // PROTOTYPE: Links a group of devices over ESP-NOW (a connectionless protocol
-// on the wifi radio), changing the mode on one device cycles the others to
-// their next mode too. This is separate from IR/VL mode sharing
+// on the wifi radio). An unpaired device starts in a pairing state where a
+// long click makes it the host and a short click makes it a guest, after
+// pairing the host sends commands (like switching modes) to the guests and
+// each device only shows its own slice of the leds. This is separate from
+// IR/VL mode sharing
 #define GROUP_SYNC_ENABLE           1
 
 // Group Sync Channel
@@ -376,11 +379,28 @@
 // default full power, a lower power usually works better on them
 #define GROUP_SYNC_TX_POWER         WIFI_POWER_8_5dBm
 
-// Group Sync Default Group
+// Group Sync Max Devices
 //
-// PROTOTYPE: there is no pairing yet, every device joins this group. Devices
-// ignore packets from any other group so later on pairing just picks a new id
-#define GROUP_SYNC_DEFAULT_GROUP    0x41584F4E
+// The most devices in one group including the host, the host tracks which
+// guests answered with one bit each so this can't be more than 16
+#define GROUP_SYNC_MAX_DEVICES      16
+
+// Group Sync Reset Time
+//
+// Holding the button this long (milliseconds) forgets the group (or solo)
+// and turns the device off, it starts in pairing when it turns back on. This is past the
+// force sleep time so the leds go off first, then blink dim red once letting
+// go will reset the group
+#define GROUP_SYNC_RESET_TIME       10000
+
+// Group Sync Physical Leds
+//
+// The leds each device actually has, LED_COUNT is the leds of the whole
+// picture. A paired device plays modes on all LED_COUNT leds but only shows
+// the slice of GROUP_SYNC_PHYSICAL_LEDS at its index in the group, so each
+// device is one piece of a multi-led mode (devices past the last slice wrap
+// back around to the first)
+#define GROUP_SYNC_PHYSICAL_LEDS    2
 
 // Group Sync Debug
 //

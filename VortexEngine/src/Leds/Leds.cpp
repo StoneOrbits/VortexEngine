@@ -23,11 +23,21 @@
 uint8_t Leds::m_brightness = DEFAULT_BRIGHTNESS;
 // array of led color values
 RGBColor Leds::m_ledColors[LED_COUNT] = { RGB_OFF };
+// the slice of the leds the hardware shows
+uint8_t Leds::m_slice = 0;
+
+#ifdef VORTEX_EMBEDDED
+// the leds the hardware actually has, a slice of m_ledColors is copied here
+#ifndef GROUP_SYNC_PHYSICAL_LEDS
+#define GROUP_SYNC_PHYSICAL_LEDS LED_COUNT
+#endif
+static RGBColor s_physicalLeds[GROUP_SYNC_PHYSICAL_LEDS];
+#endif
 
 bool Leds::init()
 {
 #ifdef VORTEX_EMBEDDED
-  FastLED.addLeds<WS2812B, LED_PIN, RGB>((CRGB *)m_ledColors, LED_COUNT);
+  FastLED.addLeds<WS2812B, LED_PIN, RGB>((CRGB *)s_physicalLeds, GROUP_SYNC_PHYSICAL_LEDS);
   FastLED.setMaxRefreshRate(0);
 #endif
 #ifdef VORTEX_LIB
@@ -271,13 +281,6 @@ void Leds::holdAll(RGBColor col)
 
 void Leds::update()
 {
-#ifdef VORTEX_EMBEDDED
-  // swap red and green for LED 1
-  uint8_t t = m_ledColors[LED_1].red;
-  m_ledColors[LED_1].red = m_ledColors[LED_1].green;
-  m_ledColors[LED_1].green = t;
-#endif
-
 #if ACCELEROMETER_ENABLE == 1
   RGBColor backupLedColors[LED_COUNT];
   memcpy(backupLedColors, m_ledColors, sizeof(m_ledColors));
@@ -288,6 +291,16 @@ void Leds::update()
 
   // show the leds
 #ifdef VORTEX_EMBEDDED
+  // copy the slice this device shows, slices past the end wrap around
+  const uint8_t numSlices = LED_COUNT / GROUP_SYNC_PHYSICAL_LEDS;
+  const uint8_t first = (m_slice % numSlices) * GROUP_SYNC_PHYSICAL_LEDS;
+  for (uint8_t i = 0; i < GROUP_SYNC_PHYSICAL_LEDS; ++i) {
+    s_physicalLeds[i] = m_ledColors[first + i];
+  }
+  // the second led has red and green swapped
+  uint8_t t = s_physicalLeds[1].red;
+  s_physicalLeds[1].red = s_physicalLeds[1].green;
+  s_physicalLeds[1].green = t;
   FastLED.show(m_brightness);
 #endif
 #ifdef VORTEX_LIB
@@ -297,11 +310,6 @@ void Leds::update()
 #if ACCELEROMETER_ENABLE == 1
   // restore colors after accel override
   memcpy(m_ledColors, backupLedColors, sizeof(m_ledColors));
-#endif
-#ifdef VORTEX_EMBEDDED
-  // restore green and red for LED 1
-  m_ledColors[LED_1].green = m_ledColors[LED_1].red;
-  m_ledColors[LED_1].red = t;
 #endif
 }
 

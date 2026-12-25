@@ -212,12 +212,17 @@ void VortexEngine::tick()
 #endif
 
 #if GROUP_SYNC_ENABLE == 1
-  // cycle with the rest of the group, and tell them when this device cycles
+  // pair with other devices and send or receive the host's commands
   GroupSync::update();
 #endif
 
   // run the main logic for the engine
   runMainLogic();
+
+#if GROUP_SYNC_ENABLE == 1
+  // a paired device only shows its own slice of the leds
+  Leds::setSlice(GroupSync::ledSlice());
+#endif
 
   // update the leds
   Leds::update();
@@ -251,6 +256,36 @@ void VortexEngine::runMainLogic()
   }
 
   // the device is not locked, proceed with regular logic
+
+#if GROUP_SYNC_ENABLE == 1
+  // an unpaired device pairs before anything else runs
+  if (GroupSync::pairing()) {
+    const uint32_t pairHold = g_pButton->holdDuration();
+    // holding as long as it takes to open the menus skips pairing for good
+    const bool skipHold = (pairHold >= (SLEEP_ENTER_THRESHOLD_TICKS + SLEEP_WINDOW_THRESHOLD_TICKS));
+    // holding past the sleep threshold still puts it to sleep like normal
+    if (g_pButton->onRelease() && pairHold >= SLEEP_ENTER_THRESHOLD_TICKS) {
+      if (skipHold) {
+        // run on its own with the wireless off
+        GroupSync::goSolo();
+      } else {
+        enterSleep(false);
+      }
+      return;
+    }
+    if (g_pButton->isPressed() && pairHold >= SLEEP_ENTER_THRESHOLD_TICKS) {
+      Leds::clearAll();
+      // the hold from waking up isn't a click, it can't skip pairing
+      if (skipHold && g_pButton->releaseCount() > 0) {
+        // letting go now skips pairing
+        Leds::blinkAll(100, 100, RGBColor(0x18, 0x08, 0x00));
+      }
+      return;
+    }
+    GroupSync::runPairing();
+    return;
+  }
+#endif
 
   // if the button hasn't been released since turning on then there is custom logic
   if (g_pButton->releaseCount() == 0) {
@@ -331,13 +366,31 @@ void VortexEngine::runMainLogic()
   const uint32_t holdTime = g_pButton->holdDuration();
   // force-sleep check takes precedence above all, but it does not run when keychain mode is enabled
   if (m_forceSleepEnabled && holdTime >= FORCE_SLEEP_THRESHOLD_TICKS) {
+#if GROUP_SYNC_ENABLE == 1
+    // holding even longer forgets the group so it pairs again next time
+    bool resetGroup = (holdTime >= MS_TO_TICKS(GROUP_SYNC_RESET_TIME));
+#endif
     // as long as they hold down past this threshold just turn off
     if (g_pButton->isPressed()) {
       Leds::clearAll();
+#if GROUP_SYNC_ENABLE == 1
+      if (resetGroup) {
+        // letting go now resets the group
+        Leds::blinkAll(150, 150, RGB_RED1);
+      }
+#endif
       return;
     }
     // but as soon as they actually release put the device to sleep
     if (g_pButton->onRelease()) {
+#if GROUP_SYNC_ENABLE == 1
+      if (resetGroup) {
+        // clear only the saved group, the device pairs fresh next time it
+        // turns on and nothing else that changed gets saved
+        GroupSync::clearSaved();
+        GroupSync::unpair();
+      }
+#endif
       // do not save on force sleep
       enterSleep(false);
     }

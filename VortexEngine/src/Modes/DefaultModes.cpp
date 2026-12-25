@@ -3,39 +3,12 @@
 #include "../Colors/ColorTypes.h"
 
 // Here is the array of 'default modes' that are assigned to
-// the gloveset upon factory reset
+// the device upon factory reset.
+//
+// NOTE: these are all multi led patterns so a paired group of axons each show
+//       their own slice of the whole pattern
 const default_mode_entry default_modes[] = {
-  {
-    PATTERN_STROBE, 2, {
-      RGB_RED,
-      RGB_OFF
-    }
-  },
-  {
-    PATTERN_STROBE, 2, {
-      RGB_BLUE,
-      RGB_OFF
-    }
-  },
-  {
-    PATTERN_STROBE, 1, {
-      RGB_GREEN,
-    }
-  },
-  {
-    PATTERN_COMPLEMENTARY_BLEND, 1, {
-      RGB_RED,
-    }
-  },
-  {
-    PATTERN_GHOSTCRUSH, 5, {
-      RGB_WHITE,
-      RGB_WHITE,
-      RGB_OFF,
-      0x700000,
-      RGB_OFF,
-    }
-  },
+  // first so a newly paired group shows it right away
   {
     PATTERN_WARPWORM, 2, {
       RGB_GREEN,
@@ -43,13 +16,24 @@ const default_mode_entry default_modes[] = {
     }
   },
   {
-    PATTERN_PULSISH, 3, {
-      0x00AB55,
-      0x8D1C55,
-      0x00001C
+    PATTERN_HUE_SCROLL, 2, {
+      RGB_RED,
+      RGB_BLUE,
     }
   },
-
+  {
+    PATTERN_THEATER_CHASE, 3, {
+      RGB_CYAN,
+      0x5500AB,
+      RGB_OFF,
+    }
+  },
+  {
+    PATTERN_CHASER, 2, {
+      RGB_ORANGE,
+      0x00AB55,
+    }
+  },
   {
     PATTERN_ZIGZAG, 6, {
       RGB_OFF,
@@ -57,69 +41,49 @@ const default_mode_entry default_modes[] = {
       0x5500AB,
       RGB_OFF,
       RGB_RED,
-      0x700000
+      0x700000,
     }
   },
   {
-    PATTERN_STROBE, 8, {
-      0xD4002B,
-      RGB_OFF,
-      0x0056AA,
-      RGB_OFF,
-      0x8E711C,
-      RGB_OFF,
-      0x0056AA,
-      RGB_OFF
+    PATTERN_ZIPFADE, 3, {
+      RGB_PINK,
+      RGB_CYAN,
+      RGB_YELLOW,
     }
   },
   {
-    PATTERN_SNOWBALL, 3, {
-      0x170600,
-      0x00840A,
-      0x12002A
-    }
-  },
-  {
-    PATTERN_ULTRADOPS, 8, {
-      0x1C0000,
-      0x4B2600,
-      0xABAA00,
-      0x001C00,
-      0x00130A,
-      0x00001C,
-      0x26004B,
-      0x13000A
-    }
-  },
-  {
-    PATTERN_VORTEX, 4, {
-      0xAA0055,
-      0x7070C5,
-      0x0A0013,
-      0x1C8E55,
-    }
-  },
-  {
-    PATTERN_VORTEXWIPE, 8, {
-      RGB_RED,
-      0x00001C,
-      0x00001C,
-      0x00001C,
-      0x00001C,
-      0x00001C,
-      0x00001C,
-      0x00001C,
-    }
-  },
-  {
-    PATTERN_GHOSTCRUSH, 7, {
-      0x26004B,
-      RGB_OFF,
-      RGB_GREEN,
+    PATTERN_DRIP, 3, {
+      RGB_BLUE,
       RGB_WHITE,
+      RGB_CYAN,
+    }
+  },
+  {
+    PATTERN_DRIPMORPH, 3, {
+      RGB_RED,
       RGB_GREEN,
-      RGB_OFF,
+      RGB_BLUE,
+    }
+  },
+  {
+    PATTERN_DOUBLESTROBE, 3, {
+      RGB_MAGENTA,
+      RGB_GREEN,
+      RGB_ORANGE,
+    }
+  },
+  {
+    PATTERN_METEOR, 3, {
+      RGB_WHITE,
+      RGB_PURPLE,
+      RGB_CYAN,
+    }
+  },
+  {
+    PATTERN_SPARKLETRACE, 3, {
       0x26004B,
+      RGB_YELLOW,
+      RGB_CYAN,
     }
   },
   {
@@ -130,10 +94,34 @@ const default_mode_entry default_modes[] = {
     }
   },
   {
-    PATTERN_COMPLEMENTARY_BLEND, 3, {
+    PATTERN_WARP, 3, {
+      RGB_BLUE,
+      RGB_PINK,
+      0x00AB55,
+    }
+  },
+  {
+    PATTERN_SNOWBALL, 3, {
+      RGB_WHITE,
+      RGB_BLUE,
+      0x5500AB,
+    }
+  },
+  {
+    PATTERN_FILL, 7, {
       RGB_RED,
+      RGB_ORANGE,
+      RGB_YELLOW,
       RGB_GREEN,
-      RGB_BLUE
+      RGB_CYAN,
+      RGB_BLUE,
+      RGB_PURPLE,
+    }
+  },
+  {
+    PATTERN_BOUNCE, 2, {
+      RGB_MAGENTA,
+      RGB_CYAN,
     }
   }
 };
