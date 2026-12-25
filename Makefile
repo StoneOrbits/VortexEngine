@@ -15,6 +15,9 @@ ESP32_CORE_VERSION = 3.0.4
 # the serial port to upload to, by default the first connected esp32 that
 # arduino-cli finds, override with: make upload PORT=/dev/ttyACM0
 PORT ?= $(shell $(ARDUINO_CLI_BIN) board list 2>/dev/null | awk '/esp32/ { print $$1; exit }')
+# extra esptool options for the upload, sometimes a chip hangs with the stub
+# loader, to upload without it: make upload UPLOAD_FLAGS=--no-stub
+UPLOAD_FLAGS ?=
 PROJECT_NAME = VortexEngine/VortexEngine.ino
 BUILD_PATH = build
 CONFIG_FILE = $(HOME)/.arduino15/arduino-cli.yaml
@@ -71,7 +74,8 @@ upload:
 	@if [ -z "$(PORT)" ]; then echo "No esp32 found, plug it in or pass PORT=/dev/ttyACM0" ; exit 1 ; fi
 	@if [ ! -d "$(BUILD_PATH)" ]; then echo "Nothing built yet, run 'make build' first" ; exit 1 ; fi
 	@echo "Uploading to $(PORT)..."
-	$(ARDUINO_CLI) upload -p "$(PORT)" --fqbn "$(BOARD)" --input-dir "$(BUILD_PATH)" --config-file "$(CONFIG_FILE)"
+	$(ARDUINO_CLI) upload -p "$(PORT)" --fqbn "$(BOARD)" --input-dir "$(BUILD_PATH)" --config-file "$(CONFIG_FILE)" \
+		$(if $(UPLOAD_FLAGS),--upload-property "upload.flags=$(UPLOAD_FLAGS)")
 
 core-list:
 	$(ARDUINO_CLI) core list
