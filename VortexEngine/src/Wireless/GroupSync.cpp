@@ -1,6 +1,7 @@
 #include "GroupSync.h"
 
 #include "../Serial/ByteStream.h"
+#include "../Serial/Serial.h"
 #include "../Storage/Storage.h"
 #include "../Wireless/Bluetooth.h"
 #include "../Buttons/Button.h"
@@ -79,8 +80,6 @@ GroupSync::Received GroupSync::m_rxQueue[8];
 uint8_t GroupSync::m_rxHead = 0;
 uint8_t GroupSync::m_rxCount = 0;
 bool GroupSync::m_initialized = false;
-const char *GroupSync::m_initError = nullptr;
-int GroupSync::m_initErrorCode = 0;
 int GroupSync::m_powerSaveErr = 0;
 uint32_t GroupSync::m_deviceId = 0;
 uint32_t GroupSync::m_groupId = 0;
@@ -107,11 +106,15 @@ GroupSync::Command GroupSync::m_schedCmd = GroupSync::CMD_NONE;
 uint32_t GroupSync::m_schedArg = 0;
 uint32_t GroupSync::m_schedAt = 0;
 uint8_t GroupSync::m_lastModeIndex = 0xFF;
+#if LOGGING_LEVEL > 2
+const char *GroupSync::m_initError = nullptr;
+int GroupSync::m_initErrorCode = 0;
 uint32_t GroupSync::m_lastStatsTime = 0;
 uint32_t GroupSync::m_statSent = 0;
 uint32_t GroupSync::m_statSendFails = 0;
 uint32_t GroupSync::m_statRx = 0;
 int8_t GroupSync::m_statRssi = 0;
+#endif
 
 bool GroupSync::pairing()
 {
@@ -256,12 +259,14 @@ static const uint8_t s_broadcastAddr[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF }
 // guards the receive queue between the wifi task and the engine
 static portMUX_TYPE s_rxLock = portMUX_INITIALIZER_UNLOCKED;
 
+#if LOGGING_LEVEL > 2
 // counts everything the radio hands over and whether sends went out on air,
 // these are updated in the wifi task so they're volatile
 static volatile uint32_t s_rawRx = 0;
 static volatile uint32_t s_rawRxBadLen = 0;
 static volatile uint32_t s_txOk = 0;
 static volatile uint32_t s_txFail = 0;
+#endif
 
 // whether a millis() time has been reached, works when millis wraps
 static inline bool reached(uint32_t now, uint32_t time)
@@ -269,6 +274,7 @@ static inline bool reached(uint32_t now, uint32_t time)
   return (int32_t)(now - time) >= 0;
 }
 
+#if LOGGING_LEVEL > 2
 // the ESP-NOW send callback runs in the wifi task once a packet has gone out
 static void groupSyncSent(const uint8_t *mac, esp_now_send_status_t status)
 {
@@ -278,6 +284,7 @@ static void groupSyncSent(const uint8_t *mac, esp_now_send_status_t status)
     s_txFail = s_txFail + 1;
   }
 }
+#endif
 
 // the ESP-NOW receive callback runs in the wifi task
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
@@ -295,12 +302,6 @@ static void groupSyncReceive(const uint8_t *mac, const uint8_t *data, int len)
 
 bool GroupSync::init()
 {
-#if GROUP_SYNC_DEBUG == 1
-  // serial is normally only started when checking for the editor, which may
-  // be turned off, so start it here for the debug prints
-  Serial.begin(SERIAL_BAUD_RATE);
-#endif
-
   // pairing was skipped, leave the wireless off
   if (m_state == STATE_SOLO) {
     return true;
@@ -346,7 +347,9 @@ bool GroupSync::init()
     return initFailed("esp-now init", err);
   }
   esp_now_register_recv_cb(groupSyncReceive);
+#if LOGGING_LEVEL > 2
   esp_now_register_send_cb(groupSyncSent);
+#endif
 
   // sending to the broadcast address needs it added as a peer
   esp_now_peer_info_t peer;
@@ -361,7 +364,9 @@ bool GroupSync::init()
     return initFailed("add peer", err);
   }
 
+#if LOGGING_LEVEL > 2
   m_initError = nullptr;
+#endif
   m_initialized = true;
   if (m_state == STATE_HOSTING) {
     // a saved host, its guests were loaded with the group
@@ -376,10 +381,11 @@ bool GroupSync::init()
 
 bool GroupSync::initFailed(const char *step, int err)
 {
-  // remembered so the debug stats can show why sync isn't running, engine
-  // logging is usually off on the device
+#if LOGGING_LEVEL > 2
+  // serial isn't connected yet, remember why for the stats to log later
   m_initError = step;
   m_initErrorCode = err;
+#endif
   WiFi.mode(WIFI_OFF);
   return false;
 }
@@ -396,9 +402,13 @@ void GroupSync::cleanup()
 
 void GroupSync::onReceive(const uint8_t *data, int len, int8_t rssi)
 {
+#if LOGGING_LEVEL > 2
   s_rawRx = s_rawRx + 1;
+#endif
   if (!data || len != (int)sizeof(Packet)) {
+#if LOGGING_LEVEL > 2
     s_rawRxBadLen = s_rawRxBadLen + 1;
+#endif
     return;
   }
   const uint8_t queueSize = sizeof(m_rxQueue) / sizeof(m_rxQueue[0]);
@@ -433,7 +443,11 @@ bool GroupSync::popReceived(Received &out)
 void GroupSync::update()
 {
   uint32_t now = millis();
-#if GROUP_SYNC_DEBUG == 1
+#if LOGGING_LEVEL > 2
+  // the engine only checks for serial after pairing, the logs need it before
+  if (pairing()) {
+    SerialComs::checkSerial();
+  }
   if ((now - m_lastStatsTime) >= STATS_INTERVAL_MS) {
     m_lastStatsTime = now;
     printStats();
@@ -520,16 +534,16 @@ void GroupSync::handlePacket(const Received &rx)
   if (p.magic != GROUP_SYNC_MAGIC || p.version != GROUP_SYNC_VERSION || p.senderId == m_deviceId) {
     return;
   }
+#if LOGGING_LEVEL > 2
   m_statRx++;
   m_statRssi = rx.rssi;
+#endif
   switch (p.type) {
   case PACKET_BEACON:
     if (m_state == STATE_JOINING && !m_rejoin && !m_groupId) {
       // join the first host heard
       m_groupId = p.groupId;
-#if GROUP_SYNC_DEBUG == 1
-      Serial.printf("[sync] found host %08lx group %08lx, joining\n", (unsigned long)p.senderId, (unsigned long)p.groupId);
-#endif
+      DEBUG_LOGF("[sync] found host %08lx group %08lx, joining", (unsigned long)p.senderId, (unsigned long)p.groupId);
     } else if (m_state == STATE_JOINED && p.groupId == m_groupId) {
       // more guests may join after this one
       m_groupSize = p.groupSize;
@@ -559,10 +573,8 @@ void GroupSync::handlePacket(const Received &rx)
       if (!index) {
         // a new guest, only while pairing and if there's room
         if (m_state != STATE_HOSTING || m_groupSize >= GROUP_SYNC_MAX_DEVICES) {
-#if GROUP_SYNC_DEBUG == 1
-          Serial.printf("[sync] join from %08lx ignored (%s)\n", (unsigned long)p.senderId,
+          DEBUG_LOGF("[sync] join from %08lx ignored (%s)", (unsigned long)p.senderId,
             (m_state != STATE_HOSTING) ? "not pairing" : "group full");
-#endif
           break;
         }
         index = m_groupSize;
@@ -571,10 +583,8 @@ void GroupSync::handlePacket(const Received &rx)
       if (m_state == STATE_HOSTING) {
         m_flashUntil = millis() + JOIN_FLASH_MS;
       }
-#if GROUP_SYNC_DEBUG == 1
-      Serial.printf("[sync] join from %08lx (had index %u), answered index %u\n",
+      DEBUG_LOGF("[sync] join from %08lx (had index %u), answered index %u",
         (unsigned long)p.senderId, p.senderIndex, index);
-#endif
       Packet ack;
       initPacket(ack, PACKET_JOIN_ACK);
       ack.arg = p.senderId;
@@ -592,10 +602,8 @@ void GroupSync::handlePacket(const Received &rx)
     m_groupSize = p.groupSize;
     m_index = p.targetIndex;
     m_rejoin = false;
-#if GROUP_SYNC_DEBUG == 1
-    Serial.printf("[sync] joined as index %u of %u%s\n", m_index, m_groupSize,
+    DEBUG_LOGF("[sync] joined as index %u of %u%s", m_index, m_groupSize,
       p.command ? ", waiting for the host" : "");
-#endif
     if (p.command) {
       // the host is still pairing, wait for its long click with the rest
       m_state = STATE_JOINED;
@@ -614,9 +622,9 @@ void GroupSync::handlePacket(const Received &rx)
     if (m_index == 0 && m_groupId && p.groupId == m_groupId && m_cmdPacket.pending &&
         p.seq == m_cmdPacket.seq && p.senderIndex < GROUP_SYNC_MAX_DEVICES) {
       m_cmdPacket.pending &= ~(1 << p.senderIndex);
-#if GROUP_SYNC_DEBUG == 1
+#if LOGGING_LEVEL > 2
       if (!m_cmdPacket.pending) {
-        Serial.printf("[sync] command %u seq:%u heard by every guest\n", m_cmdPacket.command, m_cmdPacket.seq);
+        DEBUG_LOGF("[sync] command %u seq:%u heard by every guest", m_cmdPacket.command, m_cmdPacket.seq);
       }
 #endif
     }
@@ -645,9 +653,7 @@ void GroupSync::handleCommand(const Packet &p)
     m_schedCmd = (Command)p.command;
     m_schedArg = p.arg;
     m_schedAt = now + p.delayMs;
-#if GROUP_SYNC_DEBUG == 1
-    Serial.printf("[sync] command %u arg:%lu seq:%u in %ums\n", p.command, (unsigned long)p.arg, p.seq, p.delayMs);
-#endif
+    DEBUG_LOGF("[sync] command %u arg:%lu seq:%u in %ums", p.command, (unsigned long)p.arg, p.seq, p.delayMs);
   }
   // answer each copy for as long as the host still wants to hear from us
   if (!m_ackPending || m_ackSeq != p.seq) {
@@ -709,10 +715,8 @@ void GroupSync::sendCommand(Command cmd, uint32_t arg, uint16_t delayMs)
   m_schedCmd = cmd;
   m_schedArg = arg;
   m_schedAt = m_cmdRunAt;
-#if GROUP_SYNC_DEBUG == 1
-  Serial.printf("[sync] sending command %u arg:%lu seq:%u to 0x%04x\n", cmd, (unsigned long)arg,
+  DEBUG_LOGF("[sync] sending command %u arg:%lu seq:%u to 0x%04x", cmd, (unsigned long)arg,
     m_cmdPacket.seq, m_cmdPacket.pending);
-#endif
 }
 
 void GroupSync::finishPairing(bool celebrate)
@@ -722,9 +726,7 @@ void GroupSync::finishPairing(bool celebrate)
   // the modes must be loaded first or the header saves zero modes
   Modes::load();
   Modes::saveHeader();
-#if GROUP_SYNC_DEBUG == 1
-  Serial.printf("[sync] paired: group %08lx index %u of %u\n", (unsigned long)m_groupId, m_index, m_groupSize);
-#endif
+  DEBUG_LOGF("[sync] paired: group %08lx index %u of %u", (unsigned long)m_groupId, m_index, m_groupSize);
 }
 
 void GroupSync::becomeHost()
@@ -739,9 +741,7 @@ void GroupSync::becomeHost()
   m_groupSize = 1;
   m_state = STATE_HOSTING;
   m_nextPairSend = millis();
-#if GROUP_SYNC_DEBUG == 1
-  Serial.printf("[sync] hosting group %08lx\n", (unsigned long)m_groupId);
-#endif
+  DEBUG_LOGF("[sync] hosting group %08lx", (unsigned long)m_groupId);
 }
 
 void GroupSync::startJoining()
@@ -756,9 +756,7 @@ void GroupSync::startJoining()
 
 void GroupSync::failJoin()
 {
-#if GROUP_SYNC_DEBUG == 1
-  Serial.printf("[sync] %s failed, nobody answered\n", m_rejoin ? "rejoin" : "join");
-#endif
+  DEBUG_LOGF("[sync] %s failed, nobody answered", m_rejoin ? "rejoin" : "join");
   // back to the start of pairing, the saved group (if any) is kept until
   // pairing again or going solo so the next turn on tries again
   m_groupId = 0;
@@ -771,9 +769,7 @@ void GroupSync::failJoin()
 
 void GroupSync::goSolo()
 {
-#if GROUP_SYNC_DEBUG == 1
-  Serial.printf("[sync] pairing skipped, solo with the wireless off\n");
-#endif
+  DEBUG_LOG("[sync] pairing skipped, solo with the wireless off");
   unpair();
   m_state = STATE_SOLO;
   // the modes must be loaded first or the header saves zero modes
@@ -928,11 +924,15 @@ void GroupSync::initPacket(Packet &p, PacketType type)
 void GroupSync::send(const Packet &p)
 {
   esp_err_t err = esp_now_send(s_broadcastAddr, (const uint8_t *)&p, sizeof(p));
+#if LOGGING_LEVEL > 2
   if (err == ESP_OK) {
     m_statSent++;
   } else {
     m_statSendFails++;
   }
+#else
+  (void)err;
+#endif
 }
 
 uint32_t GroupSync::jitter(uint32_t base, uint32_t range)
@@ -941,17 +941,15 @@ uint32_t GroupSync::jitter(uint32_t base, uint32_t range)
   return base - range + (esp_random() % (range * 2 + 1));
 }
 
+#if LOGGING_LEVEL > 2
 void GroupSync::printStats()
 {
-  // NOTE: this prints even in the editor menu, which plugging into a computer
-  //       opens, so a device on USB can report what it hears. Don't connect
-  //       the editor while these prints are enabled, they'll confuse it
   if (m_state == STATE_SOLO) {
-    Serial.printf("[sync] solo, wireless off\n");
+    DEBUG_LOG("[sync] solo, wireless off");
     return;
   }
   if (!m_initialized) {
-    Serial.printf("[sync] not running, failed at: %s (err 0x%x) free heap:%lu\n",
+    DEBUG_LOGF("[sync] not running, failed at: %s (err 0x%x) free heap:%lu",
       m_initError ? m_initError : "not started", m_initErrorCode, (unsigned long)ESP.getFreeHeap());
     return;
   }
@@ -962,7 +960,7 @@ void GroupSync::printStats()
   static const char *stateNames[] = { "choose", "hosting", "joining", "joined", "celebrate", "paired", "solo" };
   wifi_ps_type_t ps = WIFI_PS_NONE;
   esp_wifi_get_ps(&ps);
-  Serial.printf("[sync] id:%08lx %s group:%08lx index:%u/%u mode:%u/%u waiting:0x%04x sent:%lu sendfail:%lu onair:%lu airfail:%lu heard:%lu badlen:%lu rx:%lu rssi:%d ps:%d\n",
+  DEBUG_LOGF("[sync] id:%08lx %s group:%08lx index:%u/%u mode:%u/%u waiting:0x%04x sent:%lu sendfail:%lu onair:%lu airfail:%lu heard:%lu badlen:%lu rx:%lu rssi:%d ps:%d",
     (unsigned long)m_deviceId, stateNames[m_state], (unsigned long)m_groupId, m_index, m_groupSize,
     Modes::curModeIndex(), Modes::numModes(), m_cmdPacket.pending,
     (unsigned long)m_statSent, (unsigned long)m_statSendFails,
@@ -970,6 +968,7 @@ void GroupSync::printStats()
     (unsigned long)s_rawRx, (unsigned long)s_rawRxBadLen,
     (unsigned long)m_statRx, m_statRssi, (int)ps);
 }
+#endif
 
 #else // GROUP_SYNC_ENABLE == 0
 

@@ -402,13 +402,6 @@
 // back around to the first)
 #define GROUP_SYNC_PHYSICAL_LEDS    2
 
-// Group Sync Debug
-//
-// Print sync stats over serial every couple seconds (packets sent and
-// received, or why the radio didn't start). The prints are skipped while the
-// editor is connected so they don't get mixed into the editor's traffic
-#define GROUP_SYNC_DEBUG            1
-
 // Enable Accelerometer
 //
 // Controls whether the acclerometer logic is enabled and included

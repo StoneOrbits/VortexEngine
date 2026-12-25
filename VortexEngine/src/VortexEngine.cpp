@@ -115,7 +115,7 @@ bool VortexEngine::init()
   if (!GroupSync::init()) {
     // keep going without it, the device just won't sync with others
     DEBUG_LOG("Group sync failed to initialize");
-#if GROUP_SYNC_DEBUG == 1
+#if LOGGING_LEVEL > 2
     // show it on the leds so it can be seen without serial
     Leds::holdAll(RGB_RED);
 #endif

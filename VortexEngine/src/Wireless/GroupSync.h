@@ -179,7 +179,9 @@ private:
   static void send(const Packet &p);
   static uint32_t jitter(uint32_t base, uint32_t range);
   static bool initFailed(const char *step, int err);
+#if LOGGING_LEVEL > 2
   static void printStats();
+#endif
 
   // packets queued by the receive callback for update(), the oldest is
   // dropped if it fills up
@@ -189,10 +191,7 @@ private:
 
   // whether the radio is up
   static bool m_initialized;
-  // why init failed, for the debug stats
-  static const char *m_initError;
-  static int m_initErrorCode;
-  // the result of turning off wifi power saving, for the debug stats
+  // the result of turning off wifi power saving, retried until it works
   static int m_powerSaveErr;
   // this device's id, from its MAC address
   static uint32_t m_deviceId;
@@ -240,12 +239,17 @@ private:
   // host: the mode index last seen, to tell when the user changed it
   static uint8_t m_lastModeIndex;
 
+#if LOGGING_LEVEL > 2
+  // why init failed
+  static const char *m_initError;
+  static int m_initErrorCode;
   // stats for testing, the last print time is in millis()
   static uint32_t m_lastStatsTime;
   static uint32_t m_statSent;
   static uint32_t m_statSendFails;
   static uint32_t m_statRx;
   static int8_t m_statRssi;
+#endif
 };
 
 #endif
