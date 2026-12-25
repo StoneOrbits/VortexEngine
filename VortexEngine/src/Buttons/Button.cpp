@@ -2,6 +2,7 @@
 
 #include "../Time/TimeControl.h"
 #include "../Time/Timings.h"
+#include "../Wireless/GroupSync.h"
 #include "../Log/Log.h"
 
 #ifdef VORTEX_LIB
@@ -114,6 +115,11 @@ void Button::update()
 
   // read the new button state
   bool newButtonState = check();
+#if GROUP_SYNC_ENABLE == 1
+  // in a group every device plays back the host's button instead
+  uint32_t lateTicks = 0;
+  newButtonState = GroupSync::pollButton(newButtonState, lateTicks);
+#endif
 
   // did the button change (press/release occurred)
   if (newButtonState != m_buttonState) {
@@ -128,6 +134,10 @@ void Button::update()
       m_pressTime = Time::getCurtime();
       m_newPress = true;
     } else {
+#if GROUP_SYNC_ENABLE == 1
+      // a release that arrived late still counts as the host's hold duration
+      m_holdDuration -= (lateTicks < m_holdDuration) ? lateTicks : m_holdDuration;
+#endif
       // simply ignore the first release, always. Because they just turned the device
       // on and we don't want them to cycle to the next mode or something
       if (m_releaseCount > 0) {

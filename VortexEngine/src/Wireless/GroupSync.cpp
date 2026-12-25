@@ -4,6 +4,7 @@
 #include "../Storage/Storage.h"
 #include "../Wireless/Bluetooth.h"
 #include "../Buttons/Button.h"
+#include "../Time/TimeControl.h"
 #include "../Time/Timings.h"
 #include "../Menus/Menus.h"
 #include "../Modes/Modes.h"
@@ -23,7 +24,7 @@
 // identifies a group sync packet ('VS') and the version of the packet layout,
 // bump the version when the layout changes so old firmware ignores new packets
 #define GROUP_SYNC_MAGIC            0x5356
-#define GROUP_SYNC_VERSION          6
+#define GROUP_SYNC_VERSION          7
 
 // marks the saved group in the global storage, followed by flags
 #define GROUP_SAVE_MARKER           0x49
@@ -55,6 +56,25 @@
 // commands: guests wait up to this long before answering so they don't all
 // answer at the exact same moment
 #define ACK_JITTER_MS               10
+
+// inputs: how long after the host's button changes every device plays it, it
+// gives the host time to reach every guest. This is also how much the host's
+// own button lags behind so keep it short
+#define INPUT_DELAY_TICKS           MS_TO_TICKS(50)
+// inputs: presses this close to the last release are timed from it exactly,
+// must be longer than the consecutive click window
+#define INPUT_CHAIN_TICKS           MS_TO_TICKS(1000)
+// inputs: how often the host resends to guests that didn't answer, fast for a
+// little while after an input and then slow
+#define INPUT_FAST_MS               300
+#define INPUT_SPACING_MS            12
+#define INPUT_JITTER_MS             4
+#define INPUT_SLOW_SPACING_MS       100
+#define INPUT_SLOW_JITTER_MS        20
+// inputs: before turning the radio off, the longest the host waits for every
+// guest to answer and how long a guest gives its answer to go out
+#define INPUT_FLUSH_MS              300
+#define INPUT_FLUSH_SEND_MS         10
 
 // pairing colors, kept dim
 #define PAIR_COL_READY              0x001020  // dim azure
@@ -106,7 +126,26 @@ uint32_t GroupSync::m_ackAt = 0;
 GroupSync::Command GroupSync::m_schedCmd = GroupSync::CMD_NONE;
 uint32_t GroupSync::m_schedArg = 0;
 uint32_t GroupSync::m_schedAt = 0;
-uint8_t GroupSync::m_lastModeIndex = 0xFF;
+GroupSync::QueuedInput GroupSync::m_inputQueue[GroupSync::INPUT_QUEUE_SIZE];
+uint8_t GroupSync::m_inputHead = 0;
+uint8_t GroupSync::m_inputCount = 0;
+bool GroupSync::m_inputState = false;
+uint32_t GroupSync::m_lastPlayed = 0;
+bool GroupSync::m_lastPhysical = false;
+uint32_t GroupSync::m_inputSession = 0;
+uint16_t GroupSync::m_inputSeq = 0;
+uint32_t GroupSync::m_inputHistory[GroupSync::INPUT_HISTORY] = { 0 };
+uint8_t GroupSync::m_historyCount = 0;
+uint16_t GroupSync::m_inputAcked[GROUP_SYNC_MAX_DEVICES] = { 0 };
+bool GroupSync::m_shareInput = false;
+uint32_t GroupSync::m_lastCaptured = 0;
+uint32_t GroupSync::m_lastShared = 0;
+uint32_t GroupSync::m_newestPlayAt = 0;
+uint32_t GroupSync::m_inputNextSend = 0;
+uint32_t GroupSync::m_inputFastUntil = 0;
+bool GroupSync::m_inputChain = false;
+bool GroupSync::m_inputAckPending = false;
+uint32_t GroupSync::m_inputAckAt = 0;
 uint32_t GroupSync::m_lastStatsTime = 0;
 uint32_t GroupSync::m_statSent = 0;
 uint32_t GroupSync::m_statSendFails = 0;
@@ -121,6 +160,8 @@ bool GroupSync::pairing()
 
 void GroupSync::unpair()
 {
+  // the guests need the click that did this before the group is gone
+  flushInputs();
   m_groupId = 0;
   m_index = 0;
   m_groupSize = 0;
@@ -130,7 +171,21 @@ void GroupSync::unpair()
   m_schedCmd = CMD_NONE;
   m_ackPending = false;
   m_haveLastCmd = false;
-  m_lastModeIndex = 0xFF;
+  resetInputs(m_inputSession, 0);
+}
+
+void GroupSync::resetInputs(uint32_t session, uint16_t seq)
+{
+  m_inputSession = session;
+  m_inputSeq = seq;
+  m_inputHead = 0;
+  m_inputCount = 0;
+  m_inputState = false;
+  m_historyCount = 0;
+  memset(m_inputAcked, 0, sizeof(m_inputAcked));
+  m_shareInput = false;
+  m_inputChain = false;
+  m_inputAckPending = false;
 }
 
 uint8_t GroupSync::ledSlice()
@@ -314,6 +369,8 @@ bool GroupSync::init()
   // start the command ids somewhere random so guests don't mistake the first
   // command after the host restarts for one they already ran
   m_cmdSeq = (uint16_t)esp_random();
+  // the same for inputs, a guest starts over when this changes
+  resetInputs(esp_random(), 0);
 
   // ESP-NOW runs on the wifi radio in station mode without connecting to any
   // access point, every device has to be on the same channel
@@ -389,6 +446,7 @@ void GroupSync::cleanup()
   if (!m_initialized) {
     return;
   }
+  flushInputs();
   esp_now_deinit();
   WiFi.mode(WIFI_OFF);
   m_initialized = false;
@@ -496,21 +554,245 @@ void GroupSync::update()
     m_cmdNextSend = now + jitter(CMD_SPACING_MS, CMD_JITTER_MS);
     // the delay counts down so every guest runs it at the same moment
     m_cmdPacket.delayMs = reached(now, m_cmdRunAt) ? 0 : (uint16_t)(m_cmdRunAt - now);
+    if (m_cmdPacket.command == CMD_SET_MODE && Modes::numModes()) {
+      // the mode may have changed since the first send
+      m_cmdPacket.arg = Modes::curModeIndex();
+    }
     send(m_cmdPacket);
   }
 
-  // host: when the user changes the mode tell the guests
-  if (m_state != STATE_PAIRED || m_index != 0 || m_groupSize < 2 ||
-      Menus::checkInMenu() || !Modes::numModes()) {
+  // guest: tell the host which inputs arrived
+  if (m_inputAckPending && reached(now, m_inputAckAt)) {
+    sendInputAck();
+  }
+
+  // host: send the button inputs until every guest has them
+  sendInputs();
+}
+
+bool GroupSync::linked()
+{
+  return m_initialized && m_state == STATE_PAIRED && m_groupId && m_groupSize > 1;
+}
+
+bool GroupSync::pollButton(bool pressed, uint32_t &lateTicks)
+{
+  const bool changed = (pressed != m_lastPhysical);
+  m_lastPhysical = pressed;
+  lateTicks = 0;
+  if (!linked()) {
+    // not in a group, the button works like normal
+    m_inputState = (m_index == 0) && pressed;
+    return pressed;
+  }
+  if (m_index == 0) {
+    // the host plays back its own button at the same time as the guests
+    if (changed) {
+      captureInput(pressed);
+    }
+    playInput(lateTicks);
+    return m_inputState;
+  }
+  if (changed && !pressed) {
+    // if the host disappeared in the middle of a hold then clicking the
+    // guest's own button lets go of it
+    m_inputState = false;
+  }
+  playInput(lateTicks);
+  return m_inputState || pressed;
+}
+
+void GroupSync::captureInput(bool pressed)
+{
+  const uint32_t now = Time::getCurtime();
+  const uint32_t playAt = now + INPUT_DELAY_TICKS;
+  queueInput(pressed, true, now - m_lastCaptured, playAt);
+  m_lastCaptured = now;
+  if (pressed) {
+    // the editor menu is only open on the host, its clicks aren't for the
+    // guests. A release always goes the same way as its press
+    m_shareInput = !(Menus::checkInMenu() && Menus::curMenuID() == MENU_EDITOR_CONNECTION);
+  }
+  if (!m_shareInput) {
     return;
   }
-  uint8_t curMode = Modes::curModeIndex();
-  if (m_lastModeIndex == 0xFF) {
-    // first look at the mode since starting, nothing changed
-    m_lastModeIndex = curMode;
-  } else if (curMode != m_lastModeIndex) {
-    m_lastModeIndex = curMode;
-    sendCommand(CMD_SET_MODE, curMode);
+  m_inputSeq++;
+  m_inputHistory[m_inputSeq % INPUT_HISTORY] =
+    ((now - m_lastShared) & ~INPUT_PRESSED) | (pressed ? INPUT_PRESSED : 0);
+  if (m_historyCount < INPUT_HISTORY) {
+    m_historyCount++;
+  }
+  m_lastShared = now;
+  m_newestPlayAt = playAt;
+  // send it right away
+  m_inputNextSend = millis();
+  m_inputFastUntil = m_inputNextSend + INPUT_FAST_MS;
+}
+
+bool GroupSync::queueInput(bool pressed, bool chained, uint32_t delta, uint32_t playAt)
+{
+  if (m_inputCount >= INPUT_QUEUE_SIZE) {
+    return false;
+  }
+  QueuedInput &in = m_inputQueue[(m_inputHead + m_inputCount) % INPUT_QUEUE_SIZE];
+  in.pressed = pressed;
+  in.chained = chained;
+  in.delta = delta;
+  in.playAt = playAt;
+  m_inputCount++;
+  return true;
+}
+
+void GroupSync::playInput(uint32_t &lateTicks)
+{
+  // at most one each tick so the button sees every change
+  if (!m_inputCount) {
+    return;
+  }
+  const uint32_t now = Time::getCurtime();
+  const QueuedInput &in = m_inputQueue[m_inputHead];
+  uint32_t due = in.playAt;
+  if (in.chained) {
+    if (!in.pressed || in.delta <= INPUT_CHAIN_TICKS) {
+      // holds and quick clicks are timed from the input before them so their
+      // durations are exact no matter how long the packets took
+      due = m_lastPlayed + in.delta;
+    } else if (!reached(due, m_lastPlayed + INPUT_CHAIN_TICKS)) {
+      // running behind, catch up but keep separate clicks separate
+      due = m_lastPlayed + INPUT_CHAIN_TICKS;
+    }
+  }
+  if (!reached(now, due)) {
+    return;
+  }
+  if (!in.pressed) {
+    lateTicks = now - due;
+  }
+  m_inputState = in.pressed;
+  m_lastPlayed = now;
+  m_inputHead = (m_inputHead + 1) % INPUT_QUEUE_SIZE;
+  m_inputCount--;
+}
+
+uint16_t GroupSync::pendingInputs()
+{
+  // a bit for each guest that doesn't have the newest input
+  uint16_t pending = 0;
+  if (!m_historyCount) {
+    return pending;
+  }
+  for (uint8_t i = 1; i < m_groupSize && i < GROUP_SYNC_MAX_DEVICES; ++i) {
+    if (m_inputAcked[i] != m_inputSeq) {
+      pending |= (1 << i);
+    }
+  }
+  return pending;
+}
+
+void GroupSync::sendInputs()
+{
+  const uint32_t now = millis();
+  if (!linked() || m_index != 0 || !reached(now, m_inputNextSend)) {
+    return;
+  }
+  const uint16_t pending = pendingInputs();
+  if (!pending) {
+    return;
+  }
+  // fast at first so it arrives before it's time to play it, then slow down
+  // because a guest that's still missing it is probably off or out of range
+  m_inputNextSend = now + (reached(now, m_inputFastUntil) ?
+    jitter(INPUT_SLOW_SPACING_MS, INPUT_SLOW_JITTER_MS) : jitter(INPUT_SPACING_MS, INPUT_JITTER_MS));
+  Packet p;
+  initPacket(p, PACKET_INPUT);
+  p.seq = m_inputSeq;
+  p.pending = pending;
+  const uint32_t curtime = Time::getCurtime();
+  p.delayMs = reached(curtime, m_newestPlayAt) ? 0 : (uint16_t)(((m_newestPlayAt - curtime) * 1000) / DEFAULT_TICKRATE);
+  p.numInputs = m_historyCount;
+  for (uint8_t i = 0; i < m_historyCount; ++i) {
+    // oldest first
+    uint16_t seq = m_inputSeq - (m_historyCount - 1) + i;
+    p.inputs[i] = m_inputHistory[seq % INPUT_HISTORY];
+  }
+  send(p);
+}
+
+void GroupSync::handleInputs(const Packet &p)
+{
+  // only a guest that's done pairing, if the end of pairing didn't get
+  // through yet the host keeps sending these until it does
+  if (!m_index || (m_state != STATE_CELEBRATE && m_state != STATE_PAIRED) ||
+      !(p.pending & (1 << m_index)) || !p.numInputs || p.numInputs > INPUT_HISTORY) {
+    return;
+  }
+  m_groupSize = p.groupSize;
+  if (p.inputSession != m_inputSession) {
+    // the host restarted
+    resetInputs(p.inputSession, 0);
+  }
+  // when the newest input plays, go back from there to the oldest
+  uint32_t playAt = Time::getCurtime() + MS_TO_TICKS(p.delayMs);
+  for (uint8_t i = 1; i < p.numInputs; ++i) {
+    playAt -= (p.inputs[i] & ~INPUT_PRESSED);
+  }
+  for (uint8_t i = 0; i < p.numInputs; ++i) {
+    const uint16_t seq = p.seq - (p.numInputs - 1) + i;
+    const uint32_t delta = p.inputs[i] & ~INPUT_PRESSED;
+    if (i > 0) {
+      playAt += delta;
+    }
+    if ((int16_t)(seq - m_inputSeq) <= 0) {
+      // already have this one
+      continue;
+    }
+    const bool chained = m_inputChain && seq == (uint16_t)(m_inputSeq + 1);
+    if (!queueInput((p.inputs[i] & INPUT_PRESSED) != 0, chained, delta, playAt)) {
+      // no room, the host sends the rest again
+      break;
+    }
+    m_inputSeq = seq;
+    m_inputChain = true;
+  }
+  if (!m_inputAckPending) {
+    m_inputAckPending = true;
+    m_inputAckAt = millis() + (esp_random() % (ACK_JITTER_MS + 1));
+  }
+}
+
+void GroupSync::sendInputAck()
+{
+  m_inputAckPending = false;
+  Packet p;
+  initPacket(p, PACKET_INPUT_ACK);
+  p.seq = m_inputSeq;
+  send(p);
+}
+
+void GroupSync::flushInputs()
+{
+  // the radio is about to turn off or the group is about to be forgotten, make
+  // sure the click that did it (going to sleep for example) reaches everyone
+  if (!linked()) {
+    return;
+  }
+  if (m_index != 0) {
+    if (m_inputAckPending) {
+      sendInputAck();
+      // sending happens in the background
+      delay(INPUT_FLUSH_SEND_MS);
+    }
+    return;
+  }
+  const uint32_t deadline = millis() + INPUT_FLUSH_MS;
+  m_inputFastUntil = deadline;
+  while (pendingInputs() && !reached(millis(), deadline)) {
+    Received rx;
+    while (popReceived(rx)) {
+      handlePacket(rx);
+    }
+    sendInputs();
+    delay(1);
   }
 }
 
@@ -581,7 +863,13 @@ void GroupSync::handlePacket(const Received &rx)
       ack.targetIndex = index;
       // still pairing: the guest waits for the host's long click like the rest
       ack.command = (m_state == STATE_HOSTING) ? 1 : 0;
+      // the guest only plays inputs after this one
+      ack.seq = m_inputSeq;
       send(ack);
+      if (m_state == STATE_PAIRED && Modes::load() && Modes::numModes()) {
+        // it could be on any mode, put it on the same one as the group
+        sendCommand(CMD_SET_MODE, Modes::curModeIndex());
+      }
     }
     break;
   case PACKET_JOIN_ACK:
@@ -592,6 +880,8 @@ void GroupSync::handlePacket(const Received &rx)
     m_groupSize = p.groupSize;
     m_index = p.targetIndex;
     m_rejoin = false;
+    // skip the inputs from before joining
+    resetInputs(p.inputSession, p.seq);
 #if GROUP_SYNC_DEBUG == 1
     Serial.printf("[sync] joined as index %u of %u%s\n", m_index, m_groupSize,
       p.command ? ", waiting for the host" : "");
@@ -619,6 +909,18 @@ void GroupSync::handlePacket(const Received &rx)
         Serial.printf("[sync] command %u seq:%u heard by every guest\n", m_cmdPacket.command, m_cmdPacket.seq);
       }
 #endif
+    }
+    break;
+  case PACKET_INPUT:
+    if (m_groupId && p.groupId == m_groupId) {
+      handleInputs(p);
+    }
+    break;
+  case PACKET_INPUT_ACK:
+    // only the host sends inputs
+    if (m_index == 0 && m_groupId && p.groupId == m_groupId && p.inputSession == m_inputSession &&
+        p.senderIndex && p.senderIndex < GROUP_SYNC_MAX_DEVICES) {
+      m_inputAcked[p.senderIndex] = p.seq;
     }
     break;
   default:
@@ -680,7 +982,6 @@ void GroupSync::runCommand(Command cmd, uint32_t arg)
       if (modeIndex != Modes::curModeIndex()) {
         Modes::setCurMode(modeIndex);
       }
-      m_lastModeIndex = Modes::curModeIndex();
     }
     break;
   default:
@@ -737,6 +1038,7 @@ void GroupSync::becomeHost()
   memset(m_members, 0, sizeof(m_members));
   m_members[0] = m_deviceId;
   m_groupSize = 1;
+  resetInputs(esp_random(), 0);
   m_state = STATE_HOSTING;
   m_nextPairSend = millis();
 #if GROUP_SYNC_DEBUG == 1
@@ -872,8 +1174,7 @@ void GroupSync::runPairing()
         if (m_index == 0 && m_groupSize > 1 && Modes::load() && Modes::numModes()) {
           // the host tells every guest which mode to be on, guests that
           // stayed on from before could be on any mode
-          m_lastModeIndex = Modes::curModeIndex();
-          sendCommand(CMD_SET_MODE, m_lastModeIndex);
+          sendCommand(CMD_SET_MODE, Modes::curModeIndex());
         }
         break;
       }
@@ -923,6 +1224,7 @@ void GroupSync::initPacket(Packet &p, PacketType type)
   p.senderId = m_deviceId;
   p.senderIndex = m_index;
   p.groupSize = m_groupSize;
+  p.inputSession = m_inputSession;
 }
 
 void GroupSync::send(const Packet &p)
@@ -962,9 +1264,10 @@ void GroupSync::printStats()
   static const char *stateNames[] = { "choose", "hosting", "joining", "joined", "celebrate", "paired", "solo" };
   wifi_ps_type_t ps = WIFI_PS_NONE;
   esp_wifi_get_ps(&ps);
-  Serial.printf("[sync] id:%08lx %s group:%08lx index:%u/%u mode:%u/%u waiting:0x%04x sent:%lu sendfail:%lu onair:%lu airfail:%lu heard:%lu badlen:%lu rx:%lu rssi:%d ps:%d\n",
+  Serial.printf("[sync] id:%08lx %s group:%08lx index:%u/%u mode:%u/%u waiting:0x%04x input:%u inputwaiting:0x%04x sent:%lu sendfail:%lu onair:%lu airfail:%lu heard:%lu badlen:%lu rx:%lu rssi:%d ps:%d\n",
     (unsigned long)m_deviceId, stateNames[m_state], (unsigned long)m_groupId, m_index, m_groupSize,
     Modes::curModeIndex(), Modes::numModes(), m_cmdPacket.pending,
+    m_inputSeq, (m_index == 0) ? pendingInputs() : 0,
     (unsigned long)m_statSent, (unsigned long)m_statSendFails,
     (unsigned long)s_txOk, (unsigned long)s_txFail,
     (unsigned long)s_rawRx, (unsigned long)s_rawRxBadLen,
@@ -977,6 +1280,8 @@ bool GroupSync::init() { return true; }
 void GroupSync::cleanup() {}
 void GroupSync::update() {}
 void GroupSync::runPairing() {}
+void GroupSync::flushInputs() {}
+bool GroupSync::pollButton(bool pressed, uint32_t &lateTicks) { lateTicks = 0; return pressed; }
 void GroupSync::goSolo() {}
 void GroupSync::sendCommand(Command, uint32_t, uint16_t) {}
 void GroupSync::onReceive(const uint8_t *, int, int8_t) {}

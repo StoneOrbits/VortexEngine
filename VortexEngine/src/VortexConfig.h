@@ -361,8 +361,9 @@
 // PROTOTYPE: Links a group of devices over ESP-NOW (a connectionless protocol
 // on the wifi radio). An unpaired device starts in a pairing state where a
 // long click makes it the host and a short click makes it a guest, after
-// pairing the host sends commands (like switching modes) to the guests and
-// each device only shows its own slice of the leds. This is separate from
+// pairing the host's button is replicated on every guest, so one device
+// controls the modes and menus of the whole group, and each device only shows
+// its own slice of the leds. This is separate from
 // IR/VL mode sharing
 #define GROUP_SYNC_ENABLE           1
 

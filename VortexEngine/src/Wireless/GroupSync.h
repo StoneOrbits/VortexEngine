@@ -39,6 +39,15 @@ class ByteStream;
 // is still set. A command can be delayed so every device runs it at the same
 // moment.
 //
+// Inputs: after pairing the host's button controls every device. The host sends
+// each press and release along with the exact number of ticks since the one
+// before it, every device (host included) plays them back a moment later so
+// they all see the same clicks and holds at the same time. That keeps the
+// modes and the menus together as long as the devices have the same modes
+// saved. Going to sleep and forgetting the group are clicks too so they also
+// happen on every device. A guest's own button still works but only on that
+// guest.
+//
 // Re-pairing: holding the button for GROUP_SYNC_RESET_TIME forgets the group
 // (or solo) and turns the device off, it pairs again when it turns on. To add
 // guests that didn't make it every device has to re-pair.
@@ -69,6 +78,11 @@ public:
   static void unpair();
   // skip pairing for good, the device runs on its own with the wireless off
   static void goSolo();
+
+  // the state of the button after group sync, takes whether the button is
+  // really pressed, called once each tick by the button. When a release is
+  // played back later than it should be lateTicks is how late it was
+  static bool pollButton(bool pressed, uint32_t &lateTicks);
 
   // which slice of the leds this device shows
   static uint8_t ledSlice();
@@ -113,6 +127,11 @@ private:
     PACKET_COMMAND,
     // guest -> host: heard the command in seq
     PACKET_ACK,
+    // host -> guests: the latest button inputs, seq is the newest one and
+    // pending has a bit for each guest that doesn't have them all
+    PACKET_INPUT,
+    // guest -> host: has every input up to seq
+    PACKET_INPUT_ACK,
   };
 
   enum State : uint8_t {
@@ -131,6 +150,15 @@ private:
     // pairing was skipped, the wireless is off
     STATE_SOLO,
   };
+
+  // how many of the latest inputs are in each input packet, a guest can miss
+  // this many in a row and still catch up
+  static const uint8_t INPUT_HISTORY = 16;
+  // the most inputs waiting to be played back
+  static const uint8_t INPUT_QUEUE_SIZE = 32;
+  // the bit of an input that is set for a press, the rest is the number of
+  // ticks since the input before it
+  static const uint32_t INPUT_PRESSED = 0x80000000;
 
   // the one packet layout for everything, fields a type doesn't use are 0.
   // It is plain bytes on the air so every device must be little endian (they
@@ -157,6 +185,24 @@ private:
     uint8_t targetIndex;
     uint16_t delayMs;
     uint32_t arg;
+    // input: which run of the host the input seqs belong to, they start over
+    // each time it turns on. A join ack has this too, with the seq of the
+    // newest input so that a guest coming back doesn't play old ones
+    uint32_t inputSession;
+    // input: the latest inputs, oldest first. delayMs is for the newest
+    uint8_t numInputs;
+    uint32_t inputs[INPUT_HISTORY];
+  };
+
+  // a button input waiting to be played back, times are in ticks
+  struct QueuedInput {
+    bool pressed;
+    // whether the input before it was played back too
+    bool chained;
+    // ticks since the input before it
+    uint32_t delta;
+    // when to play it if it isn't timed from the input before it
+    uint32_t playAt;
   };
 
   // a received packet waiting to be handled in update()
@@ -169,6 +215,16 @@ private:
   static void handlePacket(const Received &rx);
   static void handleCommand(const Packet &p);
   static void runCommand(Command cmd, uint32_t arg);
+  static bool linked();
+  static void resetInputs(uint32_t session, uint16_t seq);
+  static void captureInput(bool pressed);
+  static bool queueInput(bool pressed, bool chained, uint32_t delta, uint32_t playAt);
+  static void playInput(uint32_t &lateTicks);
+  static uint16_t pendingInputs();
+  static void sendInputs();
+  static void sendInputAck();
+  static void handleInputs(const Packet &p);
+  static void flushInputs();
   static void finishPairing(bool celebrate);
   static void becomeHost();
   static void startJoining();
@@ -237,8 +293,40 @@ private:
   static uint32_t m_schedArg;
   static uint32_t m_schedAt;
 
-  // host: the mode index last seen, to tell when the user changed it
-  static uint8_t m_lastModeIndex;
+  // the button inputs waiting to be played back on this device
+  static QueuedInput m_inputQueue[INPUT_QUEUE_SIZE];
+  static uint8_t m_inputHead;
+  static uint8_t m_inputCount;
+  // the played back state of the button, and the tick it last changed
+  static bool m_inputState;
+  static uint32_t m_lastPlayed;
+  // whether the button was really pressed last tick
+  static bool m_lastPhysical;
+  // the host's session and the newest input (host: sent, guest: received)
+  static uint32_t m_inputSession;
+  static uint16_t m_inputSeq;
+
+  // host: the latest inputs by seq, and how many there are
+  static uint32_t m_inputHistory[INPUT_HISTORY];
+  static uint8_t m_historyCount;
+  // host: the newest input each guest has
+  static uint16_t m_inputAcked[GROUP_SYNC_MAX_DEVICES];
+  // host: whether the current press is sent to the guests
+  static bool m_shareInput;
+  // host: the tick of the last input, the last one sent to the guests, and
+  // when the newest one plays back
+  static uint32_t m_lastCaptured;
+  static uint32_t m_lastShared;
+  static uint32_t m_newestPlayAt;
+  // host: when to send the inputs next, and until when to send them fast
+  static uint32_t m_inputNextSend;
+  static uint32_t m_inputFastUntil;
+
+  // guest: whether the newest input was received (not skipped by joining)
+  static bool m_inputChain;
+  // guest: the answer waiting to go out
+  static bool m_inputAckPending;
+  static uint32_t m_inputAckAt;
 
   // stats for testing, the last print time is in millis()
   static uint32_t m_lastStatsTime;
