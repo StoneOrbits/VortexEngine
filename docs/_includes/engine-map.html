@@ -1,0 +1,247 @@
+<style>
+.engine-map{--em-ink:#e6e1e8;--em-box:#302d36;--em-in:#27262b;--em-red:#b5321b;margin:1.5rem 0}
+@media(min-width:1350px){.engine-map{width:min(1100px,calc(100% + (100vw - 1112px)/2))}}
+.engine-map .em-pick{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.engine-map button{font:inherit;min-height:40px;padding:0 12px;border:1px solid var(--em-ink);border-radius:4px;background:none;color:var(--em-ink);cursor:pointer}
+.engine-map button[aria-pressed=true]{background:var(--em-red);border-color:var(--em-red);color:#fff}
+.engine-map :focus-visible{outline:3px solid #ff8a70;outline-offset:2px}
+.engine-map .em-scroll{overflow-x:auto}
+.engine-map svg{display:block;width:100%;min-width:860px;height:auto}
+.engine-map svg text{font-size:14px;fill:var(--em-ink)}
+.engine-map svg .b{font-weight:700;font-size:15px}.engine-map svg .s{font-size:13px}.engine-map svg .t{font-size:12.5px}
+.engine-map svg .inv{fill:#17151a}.engine-map svg a .inv{fill:#fff}
+.engine-map .box,.engine-map .plate{fill:var(--em-box);stroke:var(--em-ink)}.engine-map .in{fill:var(--em-in);stroke:var(--em-ink)}
+.engine-map .opt{stroke-dasharray:5 4}.engine-map .dark{fill:var(--em-ink)}.engine-map .sock{fill:var(--em-red)}.engine-map a:hover .sock{stroke:#fff;stroke-width:3}
+.engine-map .zone{fill:var(--em-red);opacity:.2}.engine-map .ln{fill:none;stroke:var(--em-ink);stroke-width:1.4}.engine-map .wh{stroke:var(--em-red);stroke-width:4}.engine-map .hd{fill:var(--em-ink)}
+.engine-map svg a{text-decoration:none}
+.engine-map .em-cap{margin:10px 0 0}
+</style>
+<div class="engine-map">
+<div class="em-pick" role="group" aria-label="Device">
+<button type="button" aria-pressed="true">Spark</button>
+<button type="button" aria-pressed="false">Chromadeck</button>
+<button type="button" aria-pressed="false">Duo</button>
+<button type="button" aria-pressed="false">Orbit</button>
+<button type="button" aria-pressed="false">Gloves</button>
+<button type="button" aria-pressed="false">Handle</button>
+<button type="button" aria-pressed="false">Axon</button>
+<button type="button" aria-pressed="false">VortexLib</button>
+</div>
+<div class="em-scroll">
+<svg viewBox="0 0 960 900" role="img" aria-label="Flowchart: firmware or VortexLib calls VortexEngine, which runs six steps each tick; main logic picks menus or modes; those reach the hardware only through seven connection points: buttons, wireless, serial, storage, leds, time and power"><defs><marker id="em-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L8 4L0 8Z" class="hd"/></marker></defs><rect x="0" y="650" width="960" height="250" rx="4" class="zone"/>
+<rect x="20" y="10" width="440" height="56" rx="4" class="box"/>
+<text x="36" y="34" class="b">Firmware: VortexEngine.ino</text>
+<text x="36" y="54">setup() and loop() on the chip</text>
+<rect x="500" y="10" width="440" height="56" rx="4" class="box"/>
+<text x="516" y="34" class="b">VortexLib: website, CLI and tests</text>
+<text x="516" y="54">the same engine on a computer, with no hardware</text>
+<path d="M240 66V98" class="ln" marker-end="url(#em-arrow)"/>
+<text x="250" y="87" class="s">init(), then tick() forever</text>
+<path d="M720 66V98" class="ln" marker-end="url(#em-arrow)"/>
+<text x="730" y="87" class="s">init(), then tick()</text>
+<rect x="20" y="100" width="920" height="50" rx="4" class="dark"/>
+<text x="36" y="122" class="b inv">VortexEngine</text>
+<text x="36" y="140" class="inv s">init() starts every part once, then tick() runs 1000 times a second</text>
+<path d="M70 150V188" class="ln" marker-end="url(#em-arrow)"/>
+<rect x="20" y="190" width="100" height="54" rx="4" class="box"/>
+<text x="70" y="213" class="b s" text-anchor="middle">1. Time</text>
+<text x="70" y="232" class="s" text-anchor="middle">next tick</text>
+<path d="M120 217H132" class="ln" marker-end="url(#em-arrow)"/>
+<rect x="134" y="190" width="100" height="54" rx="4" class="box"/>
+<text x="184" y="213" class="b s" text-anchor="middle">2. Buttons</text>
+<text x="184" y="232" class="s" text-anchor="middle">read presses</text>
+<path d="M234 217H246" class="ln" marker-end="url(#em-arrow)"/>
+<rect x="248" y="190" width="100" height="54" rx="4" class="box opt"/>
+<text x="298" y="213" class="b s" text-anchor="middle">3. Motion</text>
+<text x="298" y="232" class="s" text-anchor="middle">if it has one</text>
+<path d="M348 217H360" class="ln" marker-end="url(#em-arrow)"/>
+<rect x="362" y="190" width="100" height="54" rx="4" class="box opt"/>
+<text x="412" y="213" class="b s" text-anchor="middle">4. Group sync</text>
+<text x="412" y="232" class="s" text-anchor="middle">if it has it</text>
+<path d="M462 217H474" class="ln" marker-end="url(#em-arrow)"/>
+<rect x="476" y="190" width="100" height="54" rx="4" class="box"/>
+<text x="526" y="213" class="b s" text-anchor="middle">5. Main logic</text>
+<text x="526" y="232" class="s" text-anchor="middle">decide</text>
+<path d="M576 217H588" class="ln" marker-end="url(#em-arrow)"/>
+<rect x="590" y="190" width="100" height="54" rx="4" class="box"/>
+<text x="640" y="213" class="b s" text-anchor="middle">6. Leds</text>
+<text x="640" y="232" class="s" text-anchor="middle">show result</text>
+<path d="M184 244V266H60V648" class="ln" marker-end="url(#em-arrow)"/>
+<text x="66" y="600" class="s">reads pins</text>
+<path d="M526 244V288" class="ln" marker-end="url(#em-arrow)"/>
+<rect x="110" y="290" width="505" height="82" rx="4" class="box"/>
+<text x="126" y="313" class="b">runMainLogic()</text>
+<text x="126" y="334" class="s">Checks in order, the first that applies wins:</text>
+<text x="126" y="354" class="s">locked, pairing, editor plugged in, open menu, sleep, else the mode</text>
+<path d="M250 372V408" class="ln" marker-end="url(#em-arrow)"/>
+<text x="260" y="395" class="s">menu open</text>
+<path d="M512 372V408" class="ln" marker-end="url(#em-arrow)"/>
+<text x="522" y="395" class="s">otherwise</text>
+<rect x="110" y="410" width="280" height="150" rx="4" class="box"/>
+<text x="126" y="433" class="b">Menus</text>
+<text x="126" y="455" class="s">Randomizer</text>
+<text x="126" y="474" class="s">Mode Sharing</text>
+<text x="126" y="493" class="s">Editor Connection</text>
+<text x="126" y="512" class="s">Color Select</text>
+<text x="256" y="455" class="s">Pattern Select</text>
+<text x="256" y="474" class="s">Global Brightness</text>
+<text x="256" y="493" class="s">Factory Reset</text>
+<text x="126" y="547" class="s mut">One per file in MenuList</text>
+<rect x="410" y="410" width="205" height="150" rx="4" class="box"/>
+<text x="426" y="433" class="b">Modes</text>
+<text x="426" y="453" class="s">the saved list</text>
+<rect x="424" y="464" width="177" height="52" rx="4" class="in"/>
+<text x="434" y="484" class="b s">Mode</text>
+<text x="434" y="503" class="s">Pattern + Colorset</text>
+<rect x="424" y="522" width="177" height="30" rx="4" class="in opt"/>
+<text x="434" y="542" class="s">Behaviours (motion)</text>
+<rect x="758" y="290" width="110" height="270" rx="4" class="box"/>
+<text x="813" y="313" class="b s" text-anchor="middle">Used by all</text>
+<text x="813" y="342" class="s" text-anchor="middle">Colors</text>
+<text x="813" y="369" class="s" text-anchor="middle">Random</text>
+<text x="813" y="396" class="s" text-anchor="middle">ByteStream</text>
+<text x="813" y="423" class="s" text-anchor="middle">BitStream</text>
+<text x="813" y="450" class="s" text-anchor="middle">Compression</text>
+<text x="813" y="477" class="s" text-anchor="middle">Timer</text>
+<text x="813" y="504" class="s" text-anchor="middle">Memory</text>
+<text x="813" y="531" class="s" text-anchor="middle">Log</text>
+<path d="M214 560V648" class="ln" marker-end="url(#em-arrow)" marker-start="url(#em-arrow)"/>
+<text x="222" y="600" class="s">share a mode</text>
+<path d="M347 560V648" class="ln" marker-end="url(#em-arrow)" marker-start="url(#em-arrow)"/>
+<text x="355" y="600" class="s">edit</text>
+<path d="M480 560V648" class="ln" marker-end="url(#em-arrow)" marker-start="url(#em-arrow)"/>
+<text x="488" y="600" class="s">load, save</text>
+<path d="M584 560V648" class="ln" marker-end="url(#em-arrow)"/>
+<text x="576" y="632" class="s" text-anchor="end">colors</text>
+<path d="M640 244V648" class="ln" marker-end="url(#em-arrow)"/>
+<text x="648" y="600" class="s">update()</text>
+<path d="M746 150V648" class="ln" marker-end="url(#em-arrow)"/>
+<text x="740" y="275" class="s" text-anchor="end">how long</text>
+<text x="740" y="291" class="s" text-anchor="end">is a tick</text>
+<path d="M879 150V648" class="ln" marker-end="url(#em-arrow)"/>
+<text x="887" y="275" class="s">sleep</text>
+<text x="887" y="291" class="s">and wake</text>
+<a href="#connection-points" aria-label="Buttons, see connection points">
+<rect x="20" y="664" width="122" height="78" rx="4" class="sock"/>
+<text x="81" y="687" class="b inv" text-anchor="middle">Buttons</text>
+<text x="81" y="709" class="inv t" text-anchor="middle">init()</text>
+<text x="81" y="728" class="inv t" text-anchor="middle">check()</text>
+</a>
+<path d="M81 742V776" class="ln wh"/>
+<rect x="20" y="776" width="122" height="108" rx="4" class="plate"/>
+<text x="81" y="798" class="b s" text-anchor="middle">Button</text>
+<text x="81" y="818" class="t" text-anchor="middle" id="em-h00">1 button</text>
+<text x="81" y="835" class="t" text-anchor="middle" id="em-h01">GPIO 5</text>
+<text x="81" y="852" class="t" text-anchor="middle" id="em-h02"></text>
+<text x="81" y="869" class="t" text-anchor="middle" id="em-h03"></text>
+<a href="#connection-points" aria-label="Wireless, see connection points">
+<rect x="153" y="664" width="122" height="78" rx="4" class="sock"/>
+<text x="214" y="687" class="b inv" text-anchor="middle">Wireless</text>
+<text x="214" y="709" class="inv t" text-anchor="middle">IR send, receive</text>
+<text x="214" y="728" class="inv t" text-anchor="middle">light send, receive</text>
+</a>
+<path d="M214 742V776" class="ln wh"/>
+<rect x="153" y="776" width="122" height="108" rx="4" class="plate"/>
+<text x="214" y="798" class="b s" text-anchor="middle">IR and light</text>
+<text x="214" y="818" class="t" text-anchor="middle" id="em-h10">IR out: GPIO 3</text>
+<text x="214" y="835" class="t" text-anchor="middle" id="em-h11">IR in: GPIO 4</text>
+<text x="214" y="852" class="t" text-anchor="middle" id="em-h12">light in: GPIO 1</text>
+<text x="214" y="869" class="t" text-anchor="middle" id="em-h13"></text>
+<a href="#connection-points" aria-label="Serial, see connection points">
+<rect x="286" y="664" width="122" height="78" rx="4" class="sock"/>
+<text x="347" y="687" class="b inv" text-anchor="middle">Serial</text>
+<text x="347" y="709" class="inv t" text-anchor="middle">isConnectedReal()</text>
+<text x="347" y="728" class="inv t" text-anchor="middle">read(), write()</text>
+</a>
+<path d="M347 742V776" class="ln wh"/>
+<rect x="286" y="776" width="122" height="108" rx="4" class="plate"/>
+<text x="347" y="798" class="b s" text-anchor="middle">USB</text>
+<text x="347" y="818" class="t" text-anchor="middle" id="em-h20">USB built into</text>
+<text x="347" y="835" class="t" text-anchor="middle" id="em-h21">the ESP32 chip</text>
+<text x="347" y="852" class="t" text-anchor="middle" id="em-h22"></text>
+<text x="347" y="869" class="t" text-anchor="middle" id="em-h23"></text>
+<a href="#connection-points" aria-label="Storage, see connection points">
+<rect x="419" y="664" width="122" height="78" rx="4" class="sock"/>
+<text x="480" y="687" class="b inv" text-anchor="middle">Storage</text>
+<text x="480" y="709" class="inv t" text-anchor="middle">read()</text>
+<text x="480" y="728" class="inv t" text-anchor="middle">write()</text>
+</a>
+<path d="M480 742V776" class="ln wh"/>
+<rect x="419" y="776" width="122" height="108" rx="4" class="plate"/>
+<text x="480" y="798" class="b s" text-anchor="middle">Flash</text>
+<text x="480" y="818" class="t" text-anchor="middle" id="em-h30">NVS, one entry</text>
+<text x="480" y="835" class="t" text-anchor="middle" id="em-h31">per mode slot</text>
+<text x="480" y="852" class="t" text-anchor="middle" id="em-h32"></text>
+<text x="480" y="869" class="t" text-anchor="middle" id="em-h33"></text>
+<a href="#connection-points" aria-label="Leds, see connection points">
+<rect x="552" y="664" width="122" height="78" rx="4" class="sock"/>
+<text x="613" y="687" class="b inv" text-anchor="middle">Leds</text>
+<text x="613" y="709" class="inv t" text-anchor="middle">init()</text>
+<text x="613" y="728" class="inv t" text-anchor="middle">update()</text>
+</a>
+<path d="M613 742V776" class="ln wh"/>
+<rect x="552" y="776" width="122" height="108" rx="4" class="plate"/>
+<text x="613" y="798" class="b s" text-anchor="middle">Lights</text>
+<text x="613" y="818" class="t" text-anchor="middle" id="em-h40">6 × WS2812B</text>
+<text x="613" y="835" class="t" text-anchor="middle" id="em-h41">GPIO 0, FastLED</text>
+<text x="613" y="852" class="t" text-anchor="middle" id="em-h42"></text>
+<text x="613" y="869" class="t" text-anchor="middle" id="em-h43"></text>
+<a href="#connection-points" aria-label="Time, see connection points">
+<rect x="685" y="664" width="122" height="78" rx="4" class="sock"/>
+<text x="746" y="687" class="b inv" text-anchor="middle">Time</text>
+<text x="746" y="709" class="inv t" text-anchor="middle">microseconds()</text>
+<text x="746" y="728" class="inv t" text-anchor="middle">delay…()</text>
+</a>
+<path d="M746 742V776" class="ln wh"/>
+<rect x="685" y="776" width="122" height="108" rx="4" class="plate"/>
+<text x="746" y="798" class="b s" text-anchor="middle">Clock</text>
+<text x="746" y="818" class="t" text-anchor="middle" id="em-h50">micros()</text>
+<text x="746" y="835" class="t" text-anchor="middle" id="em-h51"></text>
+<text x="746" y="852" class="t" text-anchor="middle" id="em-h52"></text>
+<text x="746" y="869" class="t" text-anchor="middle" id="em-h53"></text>
+<a href="#connection-points" aria-label="Power, see connection points">
+<rect x="818" y="664" width="122" height="78" rx="4" class="sock"/>
+<text x="879" y="687" class="b inv" text-anchor="middle">Power</text>
+<text x="879" y="709" class="inv t" text-anchor="middle">enterSleep()</text>
+<text x="879" y="728" class="inv t" text-anchor="middle">wakeup()</text>
+</a>
+<path d="M879 742V776" class="ln wh"/>
+<rect x="818" y="776" width="122" height="108" rx="4" class="plate"/>
+<text x="879" y="798" class="b s" text-anchor="middle">Battery</text>
+<text x="879" y="818" class="t" text-anchor="middle" id="em-h60">LEDs off,</text>
+<text x="879" y="835" class="t" text-anchor="middle" id="em-h61">sleep flag set</text>
+<text x="879" y="852" class="t" text-anchor="middle" id="em-h62"></text>
+<text x="879" y="869" class="t" text-anchor="middle" id="em-h63"></text></svg>
+</div>
+<p class="em-cap"><span id="em-cap">Showing Spark, built on the ESP32-C3.</span> Dashed boxes are optional parts that only some devices have.</p>
+</div>
+<script>
+(function () {
+  /* what each device puts at the 7 connection points, in the order they are drawn.
+     block comments only, the theme joins the page into one line */
+  const devices = {
+"Spark": ["ESP32-C3", [["1 button", "GPIO 5"], ["IR out: GPIO 3", "IR in: GPIO 4", "light in: GPIO 1"], ["USB built into", "the ESP32 chip"], ["NVS, one entry", "per mode slot"], ["6 × WS2812B", "GPIO 0, FastLED"], ["micros()"], ["LEDs off,", "sleep flag set"]]],
+"Chromadeck": ["ESP32-C3", [["3 buttons", "GPIO 5, 6, 7"], ["IR out: GPIO 3", "IR in: GPIO 4", "light in: GPIO 1"], ["USB built into", "the ESP32 chip"], ["NVS, one entry", "per mode slot"], ["20 × WS2812B", "GPIO 0, FastLED"], ["micros()"], ["LEDs off,", "sleep flag set"]]],
+"Duo": ["ATtiny3217", [["1 button", "pin PC2"], ["light only,", "no IR"], ["not used on", "the chip"], ["EEPROM first,", "then flash"], ["2 LEDs, pin PB4", "hand-timed", "assembly"], ["TCB0 timer"], ["power-down sleep", "LED power: PC4"]]],
+"Orbit": ["SAMD21", [["2 buttons", "pins 19, 20"], ["IR out: pin 0", "IR in: pin 2", "no light", "receiver"], ["Arduino Serial", "over USB"], ["chip flash,", "direct NVM", "writes"], ["28 clocked LEDs", "over SPI"], ["micros()"], ["LEDs off,", "sleep flag set"]]],
+"Gloves": ["SAMD21", [["1 button", "pin 1"], ["IR out: pin 0", "IR in: pin 2", "no light", "receiver"], ["Arduino Serial", "over USB"], ["chip flash,", "direct NVM", "writes"], ["10 NeoPixels", "pin 4, FastLED"], ["micros()"], ["LEDs off,", "sleep flag set"]]],
+"Handle": ["SAMD21", [["1 button", "pin 1"], ["IR out: pin 0", "IR in: pin 2", "no light", "receiver"], ["Arduino Serial", "over USB"], ["chip flash,", "direct NVM", "writes"], ["3 clocked LEDs", "over SPI"], ["micros()"], ["LEDs off,", "sleep flag set"]]],
+"Axon": ["ESP32-C3", [["1 button", "GPIO 9"], ["IR out: GPIO 3", "IR in: GPIO 4", "light in: GPIO 4"], ["USB built into", "the ESP32 chip"], ["NVS, one entry", "per mode slot"], ["2 × WS2812B", "GPIO 10, RMT", "plays 20, shows", "its own 2"], ["micros()"], ["light sleep,", "wakes on button", "LED power: GPIO 5"]]],
+"VortexLib": ["your computer", [["checkPinHook()", "callback"], ["infraredWrite()", "callback"], ["serialRead(),", "serialWrite()", "callbacks"], ["a file:", "FlashStorage", ".flash"], ["ledsInit(),", "ledsShow()", "callbacks"], ["system clock"], ["only a flag,", "m_sleeping"]]]
+  };
+  const buttons = [...document.querySelectorAll('.engine-map button')];
+  function show(name) {
+    const [chip, points] = devices[name];
+    points.forEach((lines, i) => {
+      for (let j = 0; j < 4; j++) {
+        document.getElementById('em-h' + i + j).textContent = lines[j] || '';
+      }
+    });
+    document.getElementById('em-cap').textContent = (name === 'VortexLib')
+      ? 'Showing VortexLib, where callbacks stand in for the hardware.'
+      : 'Showing ' + name + ', built on the ' + chip + (name === 'Axon' ? ' and still in development.' : '.');
+    buttons.forEach(b => b.setAttribute('aria-pressed', b.textContent === name));
+  }
+  buttons.forEach(b => b.addEventListener('click', () => show(b.textContent)));
+})();
+</script>
