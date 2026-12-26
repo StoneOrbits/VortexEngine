@@ -12,10 +12,13 @@
 #include "../VortexLib/VortexLib.h"
 #endif
 
-#ifndef VORTEX_EMBEDDED
+#ifdef VORTEX_EMBEDDED
+#include "../Leds/Leds.h"
+#include <nvs.h>
+#else // VORTEX_EMBEDDED
 #ifdef _WIN32
 #include <Windows.h>
-#else
+#else // _WIN32
 #include <unistd.h>
 #endif
 #endif
@@ -69,7 +72,20 @@ bool Storage::write(uint16_t slot, ByteStream &buffer)
   // just in case
   buffer.recalcCRC();
 #ifdef VORTEX_EMBEDDED
-  // implement device storage here
+  // ESP32 Arduino environment
+  nvs_handle_t nvs;
+  uint8_t name[3] = { 'a', (uint8_t)('a' + (uint8_t)slot), 0 };
+  esp_err_t err = nvs_open((char *)name, NVS_READWRITE, &nvs);
+  if (err != ESP_OK) {
+    nvs_close(nvs);
+    return false;
+  }
+  err = nvs_set_blob(nvs, (char *)name, buffer.rawData(), buffer.rawSize());
+  if (err != ESP_OK) {
+    nvs_close(nvs);
+    return false;
+  }
+  nvs_close(nvs);
 #elif defined(_WIN32)
   HANDLE hFile = CreateFile(STORAGE_FILENAME, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
   if (hFile == INVALID_HANDLE_VALUE) {
@@ -85,8 +101,8 @@ bool Storage::write(uint16_t slot, ByteStream &buffer)
   }
   CloseHandle(hFile);
 #else
-  // open without truncating: the file holds every profile's data and only a
-  // slot-sized region is rewritten, "w" would wipe all other profiles
+  // open without truncating: the file holds every slot and only one is
+  // rewritten, "w" would wipe all the others
   FILE *f = fopen(STORAGE_FILENAME, "r+b");
   if (!f) {
     // fresh file, nothing to preserve yet
@@ -124,7 +140,22 @@ bool Storage::read(uint16_t slot, ByteStream &buffer)
     return false;
   }
 #ifdef VORTEX_EMBEDDED
-  // implement device storage here
+  // ESP32 Arduino environment
+  nvs_handle_t nvs;
+  uint8_t name[3] = { 'a', (uint8_t)('a' + (uint8_t)slot), 0 };
+  esp_err_t err = nvs_open((char *)name, NVS_READWRITE, &nvs);
+  if (err != ESP_OK) {
+    nvs_close(nvs);
+    return false;
+  }
+  size_t read_size = size;
+  // build a two letter name based on the slot
+  err = nvs_get_blob(nvs, (char *)name, buffer.rawData(), &read_size);
+  if (err != ESP_OK) {
+    nvs_close(nvs);
+    return false;
+  }
+  nvs_close(nvs);
 #elif defined(_WIN32)
   HANDLE hFile = CreateFile(STORAGE_FILENAME, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
   if (hFile == INVALID_HANDLE_VALUE) {

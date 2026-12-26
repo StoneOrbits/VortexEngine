@@ -13,7 +13,17 @@ const LedPos ZigzagPattern::ledStepPositions[] = {
   LED_5,
   LED_7,
   LED_9,
+  LED_11,
+  LED_13,
+  LED_15,
+  LED_17,
+  LED_19,
 
+  LED_18,
+  LED_16,
+  LED_14,
+  LED_12,
+  LED_10,
   LED_8,
   LED_6,
   LED_4,
@@ -61,7 +71,7 @@ void ZigzagPattern::init()
 
   // initialize the snakes with dops timing
   m_snake1.init(m_onDuration, m_offDuration, m_colorset, 0, 0, m_snakeSize, m_fadeAmount, 3);
-  m_snake2.init(m_onDuration, m_offDuration, m_colorset, 1, HALF_ZIGZAG_STEPS, m_snakeSize, m_fadeAmount, 8);
+  m_snake2.init(m_onDuration, m_offDuration, m_colorset, 1, HALF_ZIGZAG_STEPS, m_snakeSize, m_fadeAmount, HALF_ZIGZAG_STEPS + 3);
 }
 
 // pure virtual must override the play function

@@ -8,6 +8,7 @@
 #include "../../Time/Timings.h"
 #include "../../Modes/Modes.h"
 #include "../../Modes/Mode.h"
+#include "../../Wireless/GroupSync.h"
 #include "../../Leds/Leds.h"
 #include "../../Log/Log.h"
 
@@ -90,6 +91,10 @@ void FactoryReset::onLongClick()
     Modes::setDefaults();
     Modes::setCurMode(0);
     Modes::resetFlags();
+#if GROUP_SYNC_ENABLE == 1
+    // forget the group, the device goes back to pairing
+    GroupSync::unpair();
+#endif
   }
   leaveMenu(true);
 }

@@ -5,6 +5,7 @@
 #include "../Patterns/Single/SingleLedPattern.h"
 #include "../Patterns/Multi/MultiLedPattern.h"
 #include "../Patterns/PatternBuilder.h"
+#include "../Sensor/Accelerometer.h"
 #include "../Patterns/Pattern.h"
 #include "../Serial/ByteStream.h"
 #include "../Time/TimeControl.h"
@@ -161,6 +162,10 @@ void Mode::play()
 #endif
       continue;
     }
+#if ACCELEROMETER_ENABLE == 1
+    // apply accelerometer modifications to this pattern
+    entry->applyAccelerometer();
+#endif
     // play the current pattern with current color set on the current finger
     entry->play();
   }
@@ -265,6 +270,67 @@ bool Mode::serialize(ByteStream &buffer, uint8_t numLeds) const
 }
 
 // this is a hairy function, but a bit of a necessary complexity
+bool Mode::serializeSlice(ByteStream &buffer, LedPos first, uint8_t numLeds) const
+{
+  // which leds of the slice have a pattern and whether they're all the same
+  uint32_t map = 0;
+  uint8_t count = 0;
+  bool same = true;
+  Pattern *firstPat = nullptr;
+  for (uint8_t i = 0; i < numLeds && (first + i) < MODE_LEDCOUNT; ++i) {
+    Pattern *pat = m_singlePats[first + i];
+    if (!pat) {
+      continue;
+    }
+    map |= (1 << i);
+    count++;
+    if (!firstPat) {
+      firstPat = pat;
+    } else if (!firstPat->equals(pat)) {
+      same = false;
+    }
+  }
+  ModeFlags flags = MODE_FLAG_NONE;
+#if VORTEX_SLIM == 0
+  if (m_multiPat) {
+    flags |= MODE_FLAG_MULTI_LED;
+  }
+#endif
+  if (count) {
+    flags |= MODE_FLAG_SINGLE_LED;
+    if (same) {
+      flags |= MODE_FLAG_ALL_SAME_SINGLE;
+    }
+    if (count < numLeds) {
+      flags |= MODE_FLAG_SPARSE_SINGLES;
+    }
+  }
+  // the same layout as serialize()
+  if (!buffer.serialize8(numLeds) || !buffer.serialize8(flags)) {
+    return false;
+  }
+#if VORTEX_SLIM == 0
+  if (m_multiPat && !m_multiPat->serialize(buffer)) {
+    return false;
+  }
+#endif
+  if ((flags & MODE_FLAG_SPARSE_SINGLES) && !buffer.serialize32(map)) {
+    return false;
+  }
+  for (uint8_t i = 0; i < numLeds; ++i) {
+    if (!(map & (1 << i))) {
+      continue;
+    }
+    if (!m_singlePats[first + i]->serialize(buffer)) {
+      return false;
+    }
+    if (flags & MODE_FLAG_ALL_SAME_SINGLE) {
+      break;
+    }
+  }
+  return true;
+}
+
 bool Mode::unserialize(ByteStream &buffer)
 {
   clearPattern(LED_ALL);
@@ -369,7 +435,10 @@ bool Mode::unserialize(ByteStream &buffer)
   // around at ledCount so that we repeat the first ledCount over again
   for (LedPos pos = (LedPos)ledCount; pos < LED_COUNT; ++pos) {
     m_singlePats[pos] = PatternBuilder::dupe(m_singlePats[src]);
-    m_singlePats[pos]->bind(pos);
+    if (m_singlePats[pos]) {
+      // an empty led repeats as an empty led
+      m_singlePats[pos]->bind(pos);
+    }
     src = (LedPos)((src + 1) % ledCount);
   }
   return true;
@@ -694,6 +763,16 @@ void Mode::clearColorsetMap(LedMap map)
     clearColorset(pos);
   }
 }
+
+#if ACCELEROMETER_ENABLE == 1
+// apply accelerometer samples to the current mode
+void Mode::applyAccelerometer()
+{
+  for (LedPos led = LED_FIRST; led < LED_COUNT; ++led) {
+    m_singlePats[led]->applyAccelerometer();
+  }
+}
+#endif
 
 void Mode::setArg(uint8_t param, uint8_t value, LedMap map)
 {

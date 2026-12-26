@@ -9,6 +9,8 @@
 // of a hardcoded constant than a configuration setting
 #define NUM_BUTTONS 1
 
+#define BUTTON_PIN 9
+
 class Buttons
 {
   // private unimplemented constructor

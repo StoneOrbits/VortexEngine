@@ -60,6 +60,8 @@ public:
 
   // saves all modes to a buffer
   static bool serialize(ByteStream &buffer);
+  // the same but each mode only has some of the leds, see Mode::serializeSlice
+  static bool serializeSlice(ByteStream &buffer, LedPos first, uint8_t numLeds);
   // load all modes from a buffer, optionally specify number of leds
   static bool unserialize(ByteStream &buffer);
 

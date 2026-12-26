@@ -1,11 +1,14 @@
 #include "EditorConnection.h"
 
+#include "../../Behaviours/Behaviours.h"
 #include "../../Patterns/PatternArgs.h"
 #include "../../Serial/ByteStream.h"
 #include "../../Serial/Serial.h"
 #include "../../Storage/Storage.h"
 #include "../../Wireless/VLSender.h"
 #include "../../Wireless/VLReceiver.h"
+#include "../../Wireless/Bluetooth.h"
+#include "../../Wireless/GroupSync.h"
 #include "../../Time/TimeControl.h"
 #include "../../Time/Timings.h"
 #include "../../Colors/Colorset.h"
@@ -23,7 +26,8 @@ EditorConnection::EditorConnection(const RGBColor &col, bool advanced) :
   m_allowReset(true),
   m_previousModeIndex(0),
   m_numModesToReceive(0),
-  m_rv(RV_OK)
+  m_rv(RV_OK),
+  m_isBluetooth(false)
 {
 }
 
@@ -115,6 +119,8 @@ const EditorConnection::CommandState EditorConnection::commands[] = {
   { EDITOR_VERB_LISTEN_VL, STATE_LISTEN_MODE_VL },
   { EDITOR_VERB_SET_GLOBAL_BRIGHTNESS, STATE_SET_GLOBAL_BRIGHTNESS },
   { EDITOR_VERB_GET_GLOBAL_BRIGHTNESS, STATE_GET_GLOBAL_BRIGHTNESS },
+  { EDITOR_VERB_SET_BEHAVIOUR, STATE_SET_BEHAVIOUR },
+  { EDITOR_VERB_GET_NUM_DEVICES, STATE_GET_NUM_DEVICES },
 };
 #define NUM_COMMANDS (sizeof(commands) / sizeof(commands[0]))
 
@@ -160,6 +166,10 @@ void EditorConnection::handleState()
   // -------------------------------
   //  Send Greeting
   case STATE_GREETING:
+    if (Bluetooth::isConnected()) {
+      // must give bluetooth a second befoore sending the hello
+      Time::delayMilliseconds(2000);
+    }
     // send the hello greeting with our version number and build time
     writeData(EDITOR_VERB_GREETING);
     m_state = STATE_IDLE;
@@ -173,7 +183,7 @@ void EditorConnection::handleState()
     // parse the receive buffer for any commands from the editor
     handleCommand();
     // watch for disconnects
-    if (!isConnected()) {
+    if (!isConnectedReal()) {
       Leds::holdAll(RGB_RED);
       leaveMenu(true);
     }
@@ -357,6 +367,8 @@ void EditorConnection::handleState()
       // just wait
       break;
     }
+    // the linked devices shouldn't get a half finished list
+    GroupSync::holdModes();
     // clear modes and start receiving
     Modes::clearModes();
     // write out an ack
@@ -380,6 +392,12 @@ void EditorConnection::handleState()
     }
     break;
   case STATE_PUSH_EACH_MODE_DONE:
+    // the new list could be shorter
+    if (Modes::curModeIndex() >= Modes::numModes()) {
+      Modes::setCurMode(0);
+    }
+    // send the new modes to the linked devices too
+    GroupSync::shareModes();
     // save the new modes
     Modes::saveStorage();
     // did originally receive/send a DONE message here but it wasn't working
@@ -408,6 +426,28 @@ void EditorConnection::handleState()
     sendBrightness();
     m_state = STATE_IDLE;
     break;
+
+  // -------------------------------
+  //  Set Behaviour
+  case STATE_SET_BEHAVIOUR:
+    writeData(EDITOR_VERB_READY);
+    m_state = STATE_SET_BEHAVIOUR_RECEIVE;
+    break;
+  case STATE_SET_BEHAVIOUR_RECEIVE:
+    // set the brightness of the device
+    if (receiveBehaviour() == RV_WAIT) {
+      // just keep waiting
+      break;
+    }
+    m_state = STATE_IDLE;
+    break;
+
+  // -------------------------------
+  //  Get Number of Linked Devices
+  case STATE_GET_NUM_DEVICES:
+    sendNumDevices();
+    m_state = STATE_IDLE;
+    break;
   }
 }
 
@@ -419,7 +459,10 @@ void EditorConnection::showEditor()
     Leds::blinkAll(250, 150, RGB_WHITE0);
     break;
   case STATE_IDLE:
+    // undo the behaviours of last tick, see Behaviours::restoreModeLeds
+    Behaviours::restoreModeLeds();
     m_previewMode.play();
+    Behaviours::update();
     break;
   default:
     // do nothing!
@@ -431,7 +474,8 @@ void EditorConnection::showEditor()
 
 void EditorConnection::receiveData()
 {
-  if (m_receiveBuffer.size() >= 512) {
+  // there must be room for a whole mode or it would never finish arriving
+  if (m_receiveBuffer.size() >= (MAX_MODE_SIZE * 2)) {
     return;
   }
   // Otherwise, read more from Serial
@@ -491,6 +535,16 @@ ReturnCode EditorConnection::sendBrightness()
   return RV_OK;
 }
 
+ReturnCode EditorConnection::sendNumDevices()
+{
+  ByteStream devicesBuf;
+  if (!devicesBuf.serialize8(GroupSync::numDevices())) {
+    return RV_FAIL;
+  }
+  writeData(devicesBuf);
+  return RV_OK;
+}
+
 ReturnCode EditorConnection::receiveBuffer(ByteStream &buffer)
 {
   // need at least the buffer size first
@@ -537,7 +591,13 @@ ReturnCode EditorConnection::receiveModes()
   if (m_rv != RV_OK) {
     return m_rv;
   }
-  if (!Modes::loadFromBuffer(buf) || !Modes::saveStorage()) {
+  GroupSync::holdModes();
+  if (!Modes::loadFromBuffer(buf)) {
+    return RV_FAIL;
+  }
+  // send the new modes to the linked devices too
+  GroupSync::shareModes();
+  if (!Modes::saveStorage()) {
     return RV_FAIL;
   }
   return RV_OK;
@@ -634,6 +694,26 @@ ReturnCode EditorConnection::receiveBrightness()
   return RV_OK;
 }
 
+ReturnCode EditorConnection::receiveBehaviour()
+{
+  // create a new ByteStream that will hold the full buffer of data
+  ByteStream buf;
+  m_rv = receiveBuffer(buf);
+  if (m_rv != RV_OK) {
+    // RV_WAIT or RV_FAIL
+    return m_rv;
+  }
+  if (!buf.size()) {
+    // failure
+    return RV_FAIL;
+  }
+  // load the behaviours
+  if (!Behaviours::unserialize(buf)) {
+    return RV_FAIL;
+  }
+  return RV_OK;
+}
+
 ReturnCode EditorConnection::receiveModeVL()
 {
 #if VL_ENABLE_RECEIVER == 1
@@ -685,7 +765,16 @@ void EditorConnection::showReceiveModeVL()
 
 bool EditorConnection::detectConnection()
 {
+  if (Bluetooth::isConnected() || Bluetooth::checkBluetooth()) {
+    // detected bluetooth
+    m_isBluetooth = true;
+    return true;
+  }
   if (SerialComs::isConnected() || SerialComs::checkSerial()) {
+    // detected serial
+    m_isBluetooth = false;
+    // shut bluetooth down
+    Bluetooth::cleanup();
     return true;
   }
   return false;
@@ -693,20 +782,37 @@ bool EditorConnection::detectConnection()
 
 bool EditorConnection::isConnected()
 {
-  return SerialComs::isConnected();
+  return m_isBluetooth ? Bluetooth::isConnected() : SerialComs::isConnected();
+}
+
+bool EditorConnection::isConnectedReal()
+{
+  return m_isBluetooth ? Bluetooth::isConnected() : SerialComs::isConnectedReal();
 }
 
 void EditorConnection::readData(ByteStream &buffer)
 {
-  SerialComs::read(buffer);
+  if (m_isBluetooth) {
+    Bluetooth::read(buffer);
+  } else {
+    SerialComs::read(buffer);
+  }
 }
 
 void EditorConnection::writeData(ByteStream &buffer)
 {
-  SerialComs::write(buffer);
+  if (m_isBluetooth) {
+    Bluetooth::write(buffer);
+  } else {
+    SerialComs::write(buffer);
+  }
 }
 
 void EditorConnection::writeData(const char *message)
 {
-  SerialComs::write(message);
+  if (m_isBluetooth) {
+    Bluetooth::write(message);
+  } else {
+    SerialComs::write(message);
+  }
 }

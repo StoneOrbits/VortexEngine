@@ -110,6 +110,15 @@ public:
   // actually update the LEDs and show the changes
   static void update();
 
+  // which slice of the leds the hardware shows when it has fewer leds than
+  // LED_COUNT (see GROUP_SYNC_PHYSICAL_LEDS), the editor shows them all
+  static void setSlice(uint8_t slice) { m_slice = slice; }
+
+#if ACCELEROMETER_ENABLE == 1
+  // apply accelerometer modifications to the leds
+  static void applyAccelerometer();
+#endif
+
 private:
   // accessor for led colors, use this for all access to allow for mapping
   static inline RGBColor &led(LedPos pos)
@@ -122,6 +131,9 @@ private:
 
   // the global brightness
   static uint8_t m_brightness;
+
+  // the slice of the leds the hardware shows
+  static uint8_t m_slice;
 
   // array of led color values
   static RGBColor m_ledColors[LED_COUNT];

@@ -5,10 +5,12 @@
 
 #include "../Patterns/Pattern.h"
 
+#include "../Behaviours/Behaviours.h"
 #include "../Serial/ByteStream.h"
 #include "../Time/TimeControl.h"
 #include "../Colors/Colorset.h"
 #include "../Storage/Storage.h"
+#include "../Wireless/GroupSync.h"
 #include "../Buttons/Buttons.h"
 #include "../Time/Timings.h"
 #include "../Modes/Mode.h"
@@ -37,7 +39,15 @@ bool Modes::init()
 #endif
   ByteStream headerBuffer;
   Storage::read(0, headerBuffer);
+#if GROUP_SYNC_ENABLE == 1
+  uint8_t numModes = 0;
+  // the paired group is after the header and number of modes
+  if (unserializeSaveHeader(headerBuffer) && headerBuffer.unserialize8(&numModes)) {
+    GroupSync::unserialize(headerBuffer);
+  }
+#else
   unserializeSaveHeader(headerBuffer);
+#endif
   m_loaded = false;
 #ifdef VORTEX_LIB
   // enable the adv menus by default in vortex lib
@@ -66,6 +76,7 @@ bool Modes::load()
     }
   }
   m_loaded = true;
+  Behaviours::copyNextMode();
   return true;
 }
 
@@ -139,6 +150,13 @@ bool Modes::saveHeader()
   if (!headerBuffer.serialize8(m_numModes)) {
     return false;
   }
+#if GROUP_SYNC_ENABLE == 1
+  // the paired group is saved after the number of modes, only in this storage
+  // slot so the save buffers shared with the editor are unchanged
+  if (!GroupSync::serialize(headerBuffer)) {
+    return false;
+  }
+#endif
   if (!Storage::write(0, headerBuffer)) {
     return false;
   }
@@ -348,6 +366,29 @@ bool Modes::serialize(ByteStream &modesBuffer)
     return false;
   }
   DEBUG_LOGF("Serialized num modes: %u", m_numModes);
+  return true;
+}
+
+bool Modes::serializeSlice(ByteStream &modesBuffer, LedPos first, uint8_t numLeds)
+{
+  if (!modesBuffer.serialize8(m_numModes)) {
+    return false;
+  }
+  for (ModeLink *ptr = m_storedModes; ptr; ptr = ptr->next()) {
+    Mode *mode = ptr->instantiate();
+    if (!mode) {
+      ERROR_OUT_OF_MEMORY();
+      return false;
+    }
+    const bool success = mode->serializeSlice(modesBuffer, first, numLeds);
+    // the current mode may be playing so leave that one alone
+    if (ptr != m_pCurModeLink) {
+      ptr->uninstantiate();
+    }
+    if (!success) {
+      return false;
+    }
+  }
   return true;
 }
 
