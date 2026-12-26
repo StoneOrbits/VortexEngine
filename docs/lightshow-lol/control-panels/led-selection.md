@@ -123,11 +123,24 @@ The buttons along the top change the selection in one click:
 
 ### LED List
 
-Click the **arrow** at the bottom of the panel to show a list of every LED by name, with the pattern it's currently using. This is handy on devices with many LEDs, like the Orbit. In the list:
+<img style="float:right;max-width:40%;margin:10px;" src="{{ '/assets/images/lightshow-lol-led-select-list.png' | relative_url }}">
 
-- **Click** an LED to select only it.
-- **Ctrl** + click to add or remove a single LED.
-- **Shift** + click to select a range of LEDs.
+Below the device picture is a list of every LED; click the **arrow** at the bottom of the panel to hide or show it. Each row shows the LED's name, the pattern it's using and a preview of its colors, so you can see at a glance which LEDs match. This is handy on devices with many LEDs, like the Orbit. Selected rows are highlighted with the same colors as the dots: a green edge for the source and a yellow edge for the other selected LEDs.
+
+| Action | Result |
+|--------|--------|
+| **Click** an LED | Selects only that LED and makes it the source |
+| **Click** an LED that's already selected | Makes it the source without changing the selection |
+| **Click** the source again | Selects only the source |
+| **Drag** over the list | Selects the range you drag over; the LED you started on becomes the source |
+| **Shift** + click | Selects every LED from the last one you clicked to this one |
+| **Ctrl** + click | Adds or removes a single LED; an LED you add becomes the source |
+| **Ctrl** + drag | Adds or removes a whole range, depending on whether the first LED was being added or removed |
+| **Ctrl** + **Shift** + click | Adds the range to the current selection |
+
+Dragging past the top or bottom of the list scrolls it.
+
+<div style="clear:both;"></div>
 
 ### Multi-LED Patterns
 
