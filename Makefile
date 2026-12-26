@@ -57,9 +57,6 @@ install:
 	# Pin the esp32 core version to match local Arduino
 	$(ARDUINO_CLI) core install esp32:esp32@$(ESP32_CORE_VERSION) --config-file $(CONFIG_FILE)
 
-	# Pin FastLED as you already do
-	$(ARDUINO_CLI) lib install FastLED@3.7.6
-
 build: compute_version
 	$(ARDUINO_CLI) compile --fqbn "$(BOARD)" "$(PROJECT_NAME)" \
 		--config-file "$(CONFIG_FILE)" \

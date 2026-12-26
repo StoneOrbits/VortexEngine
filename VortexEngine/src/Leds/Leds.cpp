@@ -14,9 +14,14 @@
 #endif
 
 #ifdef VORTEX_EMBEDDED
-#pragma GCC diagnostic ignored "-Wclass-memaccess"
-#include <FastLED.h>
-#define LED_PIN     10
+#include <Arduino.h>
+#include <driver/rmt_tx.h>
+#define LED_PIN     GPIO_NUM_10
+// the length of the led data pulses is counted in ticks of 25ns
+#define LED_RMT_HZ  40000000
+// the leds show the data once the line was quiet for 280us, wait at least this
+// long (in microseconds, including the time to send) between updates
+#define LED_MIN_UPDATE_US 400
 #endif
 
 // global brightness
@@ -32,13 +37,67 @@ uint8_t Leds::m_slice = 0;
 #define GROUP_SYNC_PHYSICAL_LEDS LED_COUNT
 #endif
 static RGBColor s_physicalLeds[GROUP_SYNC_PHYSICAL_LEDS];
+
+// the RMT peripheral generates the precise pulses that the WS2812B leds need
+static rmt_channel_handle_t s_ledChannel = nullptr;
+static rmt_encoder_handle_t s_ledEncoder = nullptr;
+
+static bool initLedOutput()
+{
+  rmt_tx_channel_config_t channelConfig = {};
+  channelConfig.gpio_num = LED_PIN;
+  channelConfig.clk_src = RMT_CLK_SRC_DEFAULT;
+  channelConfig.resolution_hz = LED_RMT_HZ;
+  // use the memory of both transmit channels so all of the data fits at once,
+  // otherwise it's refilled while sending and wireless interrupts could delay
+  // that and make the leds flicker
+  channelConfig.mem_block_symbols = SOC_RMT_MEM_WORDS_PER_CHANNEL * 2;
+  channelConfig.trans_queue_depth = 1;
+  if (rmt_new_tx_channel(&channelConfig, &s_ledChannel) != ESP_OK) {
+    return false;
+  }
+  // each bit is a high pulse then a low pulse: { ticks, level, ticks, level }
+  rmt_bytes_encoder_config_t encoderConfig = {};
+  encoderConfig.bit0 = {{ 10, 1, 40, 0 }}; // 250ns high, 1000ns low
+  encoderConfig.bit1 = {{ 35, 1, 15, 0 }}; // 875ns high, 375ns low
+  encoderConfig.flags.msb_first = 1;
+  if (rmt_new_bytes_encoder(&encoderConfig, &s_ledEncoder) != ESP_OK) {
+    return false;
+  }
+  return rmt_enable(s_ledChannel) == ESP_OK;
+}
+
+// send the physical leds out to the hardware
+static void showPhysicalLeds(uint8_t brightness)
+{
+  static uint32_t lastShow = 0;
+  uint8_t data[GROUP_SYNC_PHYSICAL_LEDS * 3];
+  for (uint8_t i = 0; i < GROUP_SYNC_PHYSICAL_LEDS; ++i) {
+    const RGBColor &col = s_physicalLeds[i];
+    data[(i * 3) + 0] = (col.red * (brightness + 1)) >> 8;
+    data[(i * 3) + 1] = (col.green * (brightness + 1)) >> 8;
+    data[(i * 3) + 2] = (col.blue * (brightness + 1)) >> 8;
+  }
+  const uint32_t elapsed = micros() - lastShow;
+  if (elapsed < LED_MIN_UPDATE_US) {
+    delayMicroseconds(LED_MIN_UPDATE_US - elapsed);
+  }
+  lastShow = micros();
+  rmt_transmit_config_t transmitConfig = {};
+  if (rmt_transmit(s_ledChannel, s_ledEncoder, data, sizeof(data), &transmitConfig) == ESP_OK) {
+    // the data is read while sending so it must finish before returning, this
+    // only takes about 60us for two leds
+    rmt_tx_wait_all_done(s_ledChannel, -1);
+  }
+}
 #endif
 
 bool Leds::init()
 {
 #ifdef VORTEX_EMBEDDED
-  FastLED.addLeds<WS2812B, LED_PIN, RGB>((CRGB *)s_physicalLeds, GROUP_SYNC_PHYSICAL_LEDS);
-  FastLED.setMaxRefreshRate(0);
+  if (!initLedOutput()) {
+    return false;
+  }
 #endif
 #ifdef VORTEX_LIB
   Vortex::vcallbacks()->ledsInit(m_ledColors, LED_COUNT);
@@ -301,7 +360,7 @@ void Leds::update()
   uint8_t t = s_physicalLeds[1].red;
   s_physicalLeds[1].red = s_physicalLeds[1].green;
   s_physicalLeds[1].green = t;
-  FastLED.show(m_brightness);
+  showPhysicalLeds(m_brightness);
 #endif
 #ifdef VORTEX_LIB
   Vortex::vcallbacks()->ledsShow();
