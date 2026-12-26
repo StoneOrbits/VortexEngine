@@ -33,7 +33,6 @@ std::string Storage::m_storageFilename;
 #endif
 
 uint32_t Storage::m_lastSaveSize = 0;
-uint8_t Storage::m_storagePage = 0;
 
 Storage::Storage()
 {
@@ -51,11 +50,6 @@ bool Storage::init()
 
 void Storage::cleanup()
 {
-}
-
-void Storage::setStoragePage(uint8_t page)
-{
-  m_storagePage = page;
 }
 
 // store a serial buffer to storage
@@ -80,7 +74,7 @@ bool Storage::write(uint16_t slot, ByteStream &buffer)
 #ifdef VORTEX_EMBEDDED
   // ESP32 Arduino environment
   nvs_handle_t nvs;
-  uint8_t name[3] = { (uint8_t)('a' + m_storagePage), (uint8_t)('a' + (uint8_t)slot), 0 };
+  uint8_t name[3] = { 'a', (uint8_t)('a' + (uint8_t)slot), 0 };
   esp_err_t err = nvs_open((char *)name, NVS_READWRITE, &nvs);
   if (err != ESP_OK) {
     nvs_close(nvs);
@@ -99,7 +93,7 @@ bool Storage::write(uint16_t slot, ByteStream &buffer)
     return false;
   }
   DWORD written = 0;
-  DWORD offset = (slot * MAX_MODE_SIZE) + (m_storagePage * (MAX_MODE_SIZE * MAX_MODES));
+  DWORD offset = slot * MAX_MODE_SIZE;
   SetFilePointer(hFile, offset, NULL, FILE_BEGIN);
   if (!WriteFile(hFile, buffer.rawData(), MAX_MODE_SIZE, &written, NULL)) {
     // error
@@ -107,8 +101,8 @@ bool Storage::write(uint16_t slot, ByteStream &buffer)
   }
   CloseHandle(hFile);
 #else
-  // open without truncating: the file holds every profile's data and only a
-  // slot-sized region is rewritten, "w" would wipe all other profiles
+  // open without truncating: the file holds every slot and only one is
+  // rewritten, "w" would wipe all the others
   FILE *f = fopen(STORAGE_FILENAME, "r+b");
   if (!f) {
     // fresh file, nothing to preserve yet
@@ -117,7 +111,7 @@ bool Storage::write(uint16_t slot, ByteStream &buffer)
   if (!f) {
     return false;
   }
-  long offset = (slot * MAX_MODE_SIZE) + (m_storagePage * (MAX_MODE_SIZE * MAX_MODES));
+  long offset = slot * MAX_MODE_SIZE;
   fseek(f, offset, SEEK_SET);
   if (!fwrite(buffer.rawData(), sizeof(char), MAX_MODE_SIZE, f)) {
     return false;
@@ -148,14 +142,14 @@ bool Storage::read(uint16_t slot, ByteStream &buffer)
 #ifdef VORTEX_EMBEDDED
   // ESP32 Arduino environment
   nvs_handle_t nvs;
-  uint8_t name[3] = { (uint8_t)('a' + m_storagePage), (uint8_t)('a' + (uint8_t)slot), 0 };
+  uint8_t name[3] = { 'a', (uint8_t)('a' + (uint8_t)slot), 0 };
   esp_err_t err = nvs_open((char *)name, NVS_READWRITE, &nvs);
   if (err != ESP_OK) {
     nvs_close(nvs);
     return false;
   }
   size_t read_size = size;
-  // build a two letter name based on the slot and page
+  // build a two letter name based on the slot
   err = nvs_get_blob(nvs, (char *)name, buffer.rawData(), &read_size);
   if (err != ESP_OK) {
     nvs_close(nvs);
@@ -169,7 +163,7 @@ bool Storage::read(uint16_t slot, ByteStream &buffer)
     return false;
   }
   DWORD bytesRead = 0;
-  DWORD offset = (slot * MAX_MODE_SIZE) + (m_storagePage * (MAX_MODE_SIZE * MAX_MODES));
+  DWORD offset = slot * MAX_MODE_SIZE;
   SetFilePointer(hFile, offset, NULL, FILE_BEGIN);
   if (!ReadFile(hFile, buffer.rawData(), MAX_MODE_SIZE, &bytesRead, NULL)) {
     // error
@@ -181,7 +175,7 @@ bool Storage::read(uint16_t slot, ByteStream &buffer)
   if (!f) {
     return false;
   }
-  long offset = (slot * MAX_MODE_SIZE) + (m_storagePage * (MAX_MODE_SIZE * MAX_MODES));
+  long offset = slot * MAX_MODE_SIZE;
   fseek(f, offset, SEEK_SET);
   if (!fread(buffer.rawData(), sizeof(char), MAX_MODE_SIZE, f)) {
     return false;
