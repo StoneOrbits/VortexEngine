@@ -68,6 +68,9 @@ public:
 
   // save the mode to serial
   bool serialize(ByteStream &buffer, uint8_t numLeds = 0) const;
+  // save a smaller mode with only some of the single leds, the multi-led
+  // pattern (if any) is saved as it is
+  bool serializeSlice(ByteStream &buffer, LedPos first, uint8_t numLeds) const;
   // load the mode from serial (optional led count)
   bool unserialize(ByteStream &buffer);
 

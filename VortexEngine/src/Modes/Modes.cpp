@@ -369,6 +369,29 @@ bool Modes::serialize(ByteStream &modesBuffer)
   return true;
 }
 
+bool Modes::serializeSlice(ByteStream &modesBuffer, LedPos first, uint8_t numLeds)
+{
+  if (!modesBuffer.serialize8(m_numModes)) {
+    return false;
+  }
+  for (ModeLink *ptr = m_storedModes; ptr; ptr = ptr->next()) {
+    Mode *mode = ptr->instantiate();
+    if (!mode) {
+      ERROR_OUT_OF_MEMORY();
+      return false;
+    }
+    const bool success = mode->serializeSlice(modesBuffer, first, numLeds);
+    // the current mode may be playing so leave that one alone
+    if (ptr != m_pCurModeLink) {
+      ptr->uninstantiate();
+    }
+    if (!success) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // load all modes from a serial buffer
 bool Modes::unserialize(ByteStream &modesBuffer)
 {

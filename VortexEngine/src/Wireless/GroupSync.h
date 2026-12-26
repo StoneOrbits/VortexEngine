@@ -4,8 +4,7 @@
 #include <inttypes.h>
 
 #include "../VortexConfig.h"
-
-class ByteStream;
+#include "../Serial/ByteStream.h"
 
 // PROTOTYPE: Group Sync
 //
@@ -48,6 +47,15 @@ class ByteStream;
 // is sent the current mode, in case it missed a command. A command can be delayed so every device runs it at the same
 // moment.
 //
+// Modes: once the editor saves modes on the host it also sends them to every
+// guest, so they all have the same number of modes. The host keeps the whole
+// list, a guest only gets the leds it shows (a 2 led mode repeats across all of
+// the leds when it loads so any index shows the right ones) and a full copy of
+// each multi-led pattern. They go to one guest at a time in chunks, the guest
+// answers each chunk with where to continue from. A guest checks for the modes
+// again each time it joins, it remembers the crc of the last list it got so it
+// can skip the rest if it already has them.
+//
 // Re-pairing: holding the button for GROUP_SYNC_RESET_TIME forgets the group
 // (or solo) and turns the device off, it pairs again when it turns on. To add
 // guests that didn't make it every device has to re-pair.
@@ -81,6 +89,16 @@ public:
 
   // which slice of the leds this device shows
   static uint8_t ledSlice();
+
+  // the number of devices in the group including this one, 1 if it isn't in a
+  // group. Guests that are off still count because they keep their index
+  static uint8_t numDevices() { return m_groupSize ? m_groupSize : 1; }
+
+  // the modes are about to change, stop sending them to the guests
+  static void holdModes();
+  // the editor finished changing the modes, send them to every guest. Call this
+  // before saving because it changes what is saved with the group
+  static void shareModes();
 
   // the saved group, stored in the global storage after the save header
   static bool serialize(ByteStream &buffer);
@@ -129,6 +147,13 @@ private:
     PACKET_PING,
     // guest -> host: still on
     PACKET_PONG,
+    // host -> guest: a chunk of the guest's mode list, arg is the guest's id,
+    // targetIndex its index, seq the transfer, command the mode to be on and
+    // pending is 1 if the guest should take them even if it has the same crc
+    PACKET_MODES,
+    // guest -> host: seq is the transfer, arg the offset to continue from (the
+    // total if it's done), command is 1 if the modes couldn't be loaded
+    PACKET_MODES_ACK,
   };
 
   enum State : uint8_t {
@@ -147,6 +172,9 @@ private:
     // pairing was skipped, the wireless is off
     STATE_SOLO,
   };
+
+  // how much of the mode list is in each packet
+  static const uint8_t MODES_CHUNK_SIZE = 200;
 
   // the one packet layout for everything, fields a type doesn't use are 0.
   // It is plain bytes on the air so every device must be little endian (they
@@ -173,9 +201,20 @@ private:
     uint8_t targetIndex;
     uint16_t delayMs;
     uint32_t arg;
-    // beacon, command: the id of each device by index, 0 if it's inactive
-    uint32_t members[GROUP_SYNC_MAX_DEVICES];
+    union {
+      // beacon, command: the id of each device by index, 0 if it's inactive
+      uint32_t members[GROUP_SYNC_MAX_DEVICES];
+      // modes: a chunk of the list, crc and total are for all of it
+      struct __attribute__((packed)) {
+        uint32_t crc;
+        uint16_t total;
+        uint16_t offset;
+        uint8_t len;
+        uint8_t data[MODES_CHUNK_SIZE];
+      } modes;
+    };
   };
+  static_assert(sizeof(Packet) <= 250, "ESP-NOW packets can't be larger than 250 bytes");
 
   // a received packet waiting to be handled in update()
   struct Received {
@@ -193,6 +232,14 @@ private:
   static uint8_t reassignIndex(uint8_t index);
   static bool checkMembership(const Packet &p);
   static void fillMembers(Packet &p);
+  static uint32_t packetSize(uint8_t type);
+  static void updateModes();
+  static bool startModes(uint8_t index);
+  static void sendModesChunk();
+  static void resetModesTimeout();
+  static void handleModes(const Packet &p);
+  static void handleModesAck(const Packet &p);
+  static bool loadModes(uint8_t curMode);
   static void becomeHost();
   static void startJoining();
   static void failJoin();
@@ -273,6 +320,33 @@ private:
   static Command m_schedCmd;
   static uint32_t m_schedArg;
   static uint32_t m_schedAt;
+
+  // host: whether the editor has saved modes for this group, before that each
+  // device keeps the modes it already had
+  static bool m_shareModes;
+  // host: a bit for each guest that might not have the latest modes
+  static uint16_t m_needModes;
+  // host: a bit for each guest that takes the modes even if it already got the
+  // same ones, they could have been changed on the guest since
+  static uint16_t m_forceModes;
+  // host: the guest being sent its modes (0 is none), the list and how much of
+  // it the guest has
+  static uint8_t m_txIndex;
+  static ByteStream m_txModes;
+  static uint32_t m_txOffset;
+  static uint16_t m_txSeq;
+  static uint32_t m_txNextSend;
+  static uint32_t m_txUntil;
+
+  // guest: the crc of the last mode list it got from a host
+  static uint32_t m_modesCrc;
+  // guest: the list being received and how much of it there is
+  static uint8_t *m_rxModes;
+  static uint32_t m_rxTotal;
+  static uint32_t m_rxOffset;
+  static uint16_t m_rxSeq;
+  static bool m_haveRxSeq;
+  static bool m_rxFailed;
 
   // host: the mode index last seen, to tell when the user changed it
   static uint8_t m_lastModeIndex;

@@ -9,8 +9,11 @@
 #include "../Menus/Menus.h"
 #include "../Modes/Modes.h"
 #include "../Leds/Leds.h"
+#include "../Behaviours/Behaviours.h"
 #include "../Log/Log.h"
 
+#include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 
 #if GROUP_SYNC_ENABLE == 1
@@ -23,12 +26,13 @@
 
 // identifies a group sync packet ('VS') and the version of the packet layout
 #define GROUP_SYNC_MAGIC            0x5356
-#define GROUP_SYNC_VERSION          1
+#define GROUP_SYNC_VERSION          2
 
 // marks the saved group in the global storage, followed by flags
 #define GROUP_SAVE_MARKER           0x49
 // the saved flags
 #define GROUP_FLAG_SOLO             0x01
+#define GROUP_FLAG_SHARE_MODES      0x02
 
 // pairing: how often the host sends its beacon and a guest asks to join
 #define PAIR_SEND_INTERVAL_MS       100
@@ -66,6 +70,15 @@
 // commands: guests wait up to this long before answering so they don't all
 // answer at the exact same moment
 #define ACK_JITTER_MS               10
+// modes: how often the host resends a chunk the guest didn't answer
+#define MODES_SPACING_MS            25
+#define MODES_JITTER_MS             10
+// modes: how long the guest has to answer before it's marked inactive, and how
+// long for the last chunk because it saves all of the modes before answering
+#define MODES_TIMEOUT_MS            2000
+#define MODES_SAVE_TIMEOUT_MS       6000
+// modes: the largest list a guest accepts
+#define MODES_MAX_SIZE              8192
 
 // pairing colors, kept dim
 #define PAIR_COL_READY              0x001020  // dim azure
@@ -124,6 +137,22 @@ GroupSync::Command GroupSync::m_schedCmd = GroupSync::CMD_NONE;
 uint32_t GroupSync::m_schedArg = 0;
 uint32_t GroupSync::m_schedAt = 0;
 uint8_t GroupSync::m_lastModeIndex = 0xFF;
+bool GroupSync::m_shareModes = false;
+uint16_t GroupSync::m_needModes = 0;
+uint16_t GroupSync::m_forceModes = 0;
+uint8_t GroupSync::m_txIndex = 0;
+ByteStream GroupSync::m_txModes;
+uint32_t GroupSync::m_txOffset = 0;
+uint16_t GroupSync::m_txSeq = 0;
+uint32_t GroupSync::m_txNextSend = 0;
+uint32_t GroupSync::m_txUntil = 0;
+uint32_t GroupSync::m_modesCrc = 0;
+uint8_t *GroupSync::m_rxModes = nullptr;
+uint32_t GroupSync::m_rxTotal = 0;
+uint32_t GroupSync::m_rxOffset = 0;
+uint16_t GroupSync::m_rxSeq = 0;
+bool GroupSync::m_haveRxSeq = false;
+bool GroupSync::m_rxFailed = false;
 #if LOGGING_LEVEL > 2
 const char *GroupSync::m_initError = nullptr;
 int GroupSync::m_initErrorCode = 0;
@@ -155,6 +184,44 @@ void GroupSync::unpair()
   m_ackPending = false;
   m_haveLastCmd = false;
   m_lastModeIndex = 0xFF;
+  holdModes();
+  m_modesCrc = 0;
+  m_haveRxSeq = false;
+}
+
+void GroupSync::holdModes()
+{
+  m_shareModes = false;
+  m_needModes = 0;
+  m_forceModes = 0;
+  m_txIndex = 0;
+  m_txModes.clear();
+}
+
+void GroupSync::shareModes()
+{
+  if (m_index != 0) {
+    // the editor is plugged into a guest, only this device changes. Forget the
+    // host's list so the guest gets it back the next time it joins
+    m_modesCrc = 0;
+    return;
+  }
+  holdModes();
+  if (m_groupId && m_groupSize > 1) {
+    m_shareModes = true;
+    m_needModes = guestBits();
+    m_forceModes = m_needModes;
+  }
+}
+
+uint16_t GroupSync::guestBits()
+{
+  // a bit for every guest in the group, active or not
+  uint16_t bits = 0;
+  for (uint8_t i = 1; i < m_groupSize && i < GROUP_SYNC_MAX_DEVICES; ++i) {
+    bits |= (1 << i);
+  }
+  return bits;
 }
 
 uint8_t GroupSync::ledSlice()
@@ -171,6 +238,9 @@ bool GroupSync::serialize(ByteStream &buffer)
   // only a finished pairing is saved
   bool paired = (m_state == STATE_PAIRED || m_state == STATE_CELEBRATE);
   uint8_t flags = (m_state == STATE_SOLO) ? GROUP_FLAG_SOLO : 0;
+  if (paired && m_shareModes) {
+    flags |= GROUP_FLAG_SHARE_MODES;
+  }
   return buffer.serialize8(GROUP_SAVE_MARKER) &&
     buffer.serialize32(paired ? m_groupId : 0) &&
     buffer.serialize8(paired ? m_index : 0) &&
@@ -181,10 +251,14 @@ bool GroupSync::serialize(ByteStream &buffer)
 
 bool GroupSync::serializeMembers(ByteStream &buffer, bool paired)
 {
-  // the host saves the id of each guest so it knows them when they come back
-  if (!paired || m_index != 0) {
+  if (!paired) {
     return true;
   }
+  if (m_index != 0) {
+    // a guest saves which modes it got from the host
+    return buffer.serialize32(m_modesCrc);
+  }
+  // the host saves the id of each guest so it knows them when they come back
   for (uint8_t i = 1; i < m_groupSize && i < GROUP_SYNC_MAX_DEVICES; ++i) {
     if (!buffer.serialize32(m_members[i])) {
       return false;
@@ -258,6 +332,9 @@ bool GroupSync::unserialize(ByteStream &buffer)
         break;
       }
     }
+    m_shareModes = (flags & GROUP_FLAG_SHARE_MODES) != 0;
+  } else if (!buffer.unserialize32(&m_modesCrc)) {
+    m_modesCrc = 0;
   }
   if (index == 0) {
     // the host starts in pairing already hosting its saved group, its guests
@@ -336,6 +413,7 @@ bool GroupSync::init()
   // start the command ids somewhere random so guests don't mistake the first
   // command after the host restarts for one they already ran
   m_cmdSeq = (uint16_t)esp_random();
+  m_txSeq = (uint16_t)esp_random();
 
   // ESP-NOW runs on the wifi radio in station mode without connecting to any
   // access point, every device has to be on the same channel
@@ -430,7 +508,9 @@ void GroupSync::onReceive(const uint8_t *data, int len, int8_t rssi)
 #if LOGGING_LEVEL > 2
   s_rawRx = s_rawRx + 1;
 #endif
-  if (!data || len != (int)sizeof(Packet)) {
+  // the size depends on the type, 0 if it's not a type this version knows
+  const uint32_t typeSize = (data && len > (int)offsetof(Packet, type)) ? packetSize(data[offsetof(Packet, type)]) : 0;
+  if (!typeSize || len != (int)typeSize) {
 #if LOGGING_LEVEL > 2
     s_rawRxBadLen = s_rawRxBadLen + 1;
 #endif
@@ -444,7 +524,7 @@ void GroupSync::onReceive(const uint8_t *data, int len, int8_t rssi)
     m_rxCount--;
   }
   uint8_t slot = (m_rxHead + m_rxCount) % queueSize;
-  memcpy(&m_rxQueue[slot].packet, data, sizeof(Packet));
+  memcpy(&m_rxQueue[slot].packet, data, len);
   m_rxQueue[slot].rssi = rssi;
   m_rxCount++;
   portEXIT_CRITICAL(&s_rxLock);
@@ -576,6 +656,9 @@ void GroupSync::update()
     send(m_cmdPacket);
   }
 
+  // host: send the modes to guests that need them
+  updateModes();
+
   // host: when the user changes the mode tell the guests
   if (m_state != STATE_PAIRED || m_index != 0 || m_groupSize < 2 ||
       Menus::checkInMenu() || !Modes::numModes()) {
@@ -589,16 +672,6 @@ void GroupSync::update()
     m_lastModeIndex = curMode;
     sendCommand(CMD_SET_MODE, curMode);
   }
-}
-
-uint16_t GroupSync::guestBits()
-{
-  // a bit for every guest in the group, active or not
-  uint16_t bits = 0;
-  for (uint8_t i = 1; i < m_groupSize && i < GROUP_SYNC_MAX_DEVICES; ++i) {
-    bits |= (1 << i);
-  }
-  return bits;
 }
 
 void GroupSync::updatePing()
@@ -665,6 +738,216 @@ bool GroupSync::checkMembership(const Packet &p)
   m_ackPending = false;
   m_schedCmd = CMD_NONE;
   return false;
+}
+
+uint32_t GroupSync::packetSize(uint8_t type)
+{
+  if (type < PACKET_BEACON || type > PACKET_MODES_ACK) {
+    return 0;
+  }
+  // only the modes use the bigger part
+  return (type == PACKET_MODES) ? sizeof(Packet) : (offsetof(Packet, members) + sizeof(Packet::members));
+}
+
+void GroupSync::updateModes()
+{
+  if (m_state != STATE_PAIRED || m_index != 0 || !m_shareModes) {
+    return;
+  }
+  const uint32_t now = millis();
+  if (!m_txIndex) {
+    // the next guest that is on and needs its modes
+    const uint16_t ready = m_needModes & m_active;
+    if (!ready || !Modes::load() || !Modes::numModes()) {
+      return;
+    }
+    uint8_t index = 1;
+    while (!(ready & (1 << index))) {
+      index++;
+    }
+    if (!startModes(index)) {
+      // out of memory most likely, try again when it joins or on the next save
+      ERROR_LOGF("[sync] couldn't prepare the modes for index %u", index);
+      m_needModes &= ~(1 << index);
+      m_txModes.clear();
+      return;
+    }
+  }
+  if (reached(now, m_txUntil) || !(m_active & (1 << m_txIndex))) {
+    // it's gone, it needs its modes when it joins again
+    DEBUG_LOGF("[sync] index %u stopped answering at %lu of %lu bytes of modes", m_txIndex,
+      (unsigned long)m_txOffset, (unsigned long)m_txModes.rawSize());
+    m_active &= ~(1 << m_txIndex);
+    m_nextPairSend = now;
+    m_txIndex = 0;
+    m_txModes.clear();
+    return;
+  }
+  if (reached(now, m_txNextSend)) {
+    sendModesChunk();
+  }
+}
+
+bool GroupSync::startModes(uint8_t index)
+{
+  m_txModes.clear();
+  // the leds this guest shows, the same way Leds::update() picks them
+  const LedPos first = (LedPos)((index * GROUP_SYNC_PHYSICAL_LEDS) % LED_COUNT);
+  if (!Modes::serializeSlice(m_txModes, first, GROUP_SYNC_PHYSICAL_LEDS) || !m_txModes.compress()) {
+    return false;
+  }
+  if (m_txModes.rawSize() > MODES_MAX_SIZE) {
+    return false;
+  }
+  m_txIndex = index;
+  m_txOffset = 0;
+  m_txSeq++;
+  m_txNextSend = millis();
+  resetModesTimeout();
+  DEBUG_LOGF("[sync] sending %u modes to index %u (%lu bytes)", Modes::numModes(), index,
+    (unsigned long)m_txModes.rawSize());
+  return true;
+}
+
+void GroupSync::resetModesTimeout()
+{
+  const bool last = (m_txModes.rawSize() - m_txOffset) <= MODES_CHUNK_SIZE;
+  m_txUntil = millis() + (last ? MODES_SAVE_TIMEOUT_MS : MODES_TIMEOUT_MS);
+}
+
+void GroupSync::sendModesChunk()
+{
+  const uint32_t total = m_txModes.rawSize();
+  uint32_t len = total - m_txOffset;
+  if (len > MODES_CHUNK_SIZE) {
+    len = MODES_CHUNK_SIZE;
+  }
+  Packet p;
+  initPacket(p, PACKET_MODES);
+  p.seq = m_txSeq;
+  p.targetIndex = m_txIndex;
+  p.arg = m_members[m_txIndex];
+  p.command = Modes::curModeIndex();
+  p.pending = (m_forceModes & (1 << m_txIndex)) ? 1 : 0;
+  p.modes.crc = m_txModes.CRC();
+  p.modes.total = total;
+  p.modes.offset = m_txOffset;
+  p.modes.len = len;
+  memcpy(p.modes.data, (const uint8_t *)m_txModes.rawData() + m_txOffset, len);
+  send(p);
+  m_txNextSend = millis() + jitter(MODES_SPACING_MS, MODES_JITTER_MS);
+}
+
+void GroupSync::handleModesAck(const Packet &p)
+{
+  if (m_index != 0 || !m_txIndex || p.seq != m_txSeq || p.senderIndex != m_txIndex ||
+      p.senderId != m_members[m_txIndex]) {
+    return;
+  }
+  const uint32_t total = m_txModes.rawSize();
+  if (!p.command && p.arg < total) {
+    if (p.arg > m_txOffset) {
+      // it has this chunk, send the next one right away
+      m_txOffset = p.arg;
+      m_txNextSend = millis();
+      resetModesTimeout();
+    }
+    return;
+  }
+  // it has all of them, or it couldn't load them and trying again won't help
+  DEBUG_LOGF("[sync] index %u %s its modes", m_txIndex, p.command ? "couldn't load" : "has");
+  m_needModes &= ~(1 << m_txIndex);
+  m_forceModes &= ~(1 << m_txIndex);
+  m_txIndex = 0;
+  m_txModes.clear();
+  // send the mode to be on as well in case it changed in the meantime, this
+  // isn't a real index so it counts as a change
+  m_lastModeIndex = 0xFE;
+}
+
+void GroupSync::handleModes(const Packet &p)
+{
+  // only the guest it's for, once it has its place in the group
+  if (!m_index || p.targetIndex != m_index || p.arg != m_deviceId ||
+      (m_state != STATE_JOINED && m_state != STATE_CELEBRATE && m_state != STATE_PAIRED)) {
+    return;
+  }
+  if (p.modes.len > MODES_CHUNK_SIZE || !p.modes.total || p.modes.total > MODES_MAX_SIZE) {
+    return;
+  }
+  if (!m_haveRxSeq || p.seq != m_rxSeq) {
+    // a new list, drop whatever was left of the last one
+    free(m_rxModes);
+    m_rxModes = nullptr;
+    m_haveRxSeq = true;
+    m_rxSeq = p.seq;
+    m_rxTotal = p.modes.total;
+    m_rxOffset = 0;
+    m_rxFailed = false;
+    if (p.modes.crc == m_modesCrc && !p.pending) {
+      // already have these
+      m_rxOffset = m_rxTotal;
+    } else {
+      m_rxModes = (uint8_t *)malloc(m_rxTotal);
+      m_rxFailed = !m_rxModes;
+    }
+  }
+  if (m_rxModes && p.modes.offset == m_rxOffset && p.modes.len && (m_rxOffset + p.modes.len) <= m_rxTotal) {
+    memcpy(m_rxModes + m_rxOffset, p.modes.data, p.modes.len);
+    m_rxOffset += p.modes.len;
+    if (m_rxOffset == m_rxTotal) {
+      m_rxFailed = !loadModes(p.command);
+      free(m_rxModes);
+      m_rxModes = nullptr;
+    }
+  }
+  // answer every copy in case the last answer didn't get through
+  Packet ack;
+  initPacket(ack, PACKET_MODES_ACK);
+  ack.seq = m_rxSeq;
+  ack.arg = m_rxOffset;
+  ack.command = m_rxFailed ? 1 : 0;
+  send(ack);
+}
+
+bool GroupSync::loadModes(uint8_t curMode)
+{
+  ByteStream modes;
+  // check it before touching the modes that are already here
+  if (!modes.rawInit(m_rxModes, m_rxTotal) || !modes.checkCRC()) {
+    ERROR_LOG("[sync] received bad modes");
+    return false;
+  }
+  const uint32_t crc = modes.CRC();
+  // the host only sends modes after pairing, if the end of pairing never got
+  // through then this means it's over. This also makes sure modes are loaded
+  if (pairing()) {
+    finishPairing(false);
+  }
+  if (!Modes::load() || !modes.decompress()) {
+    return false;
+  }
+  modes.resetUnserializer();
+  if (!Modes::unserialize(modes) || !Modes::numModes()) {
+    // go back to the saved modes
+    ERROR_LOG("[sync] couldn't load received modes");
+    Modes::loadStorage();
+    Modes::setCurMode(0);
+    return false;
+  }
+  Modes::setCurMode(curMode % Modes::numModes());
+#if ACCELEROMETER_ENABLE == 1
+  Behaviours::copyNextMode();
+#endif
+  // saved with the modes
+  m_modesCrc = crc;
+  if (!Modes::saveStorage()) {
+    // they still play but this may not be what loads next time, so ask again
+    m_modesCrc = 0;
+    Modes::saveHeader();
+  }
+  DEBUG_LOGF("[sync] got %u modes from the host", Modes::numModes());
+  return true;
 }
 
 void GroupSync::fillMembers(Packet &p)
@@ -741,6 +1024,13 @@ void GroupSync::handlePacket(const Received &rx)
         m_members[m_groupSize++] = p.senderId;
       }
       m_active |= (1 << index);
+      // it may have missed new modes, or its index changed so it shows other leds
+      m_needModes |= (1 << index);
+      if (m_txIndex == index) {
+        // start over, the guest did too
+        m_txIndex = 0;
+        m_txModes.clear();
+      }
       if (changed && m_state == STATE_PAIRED && Modes::load()) {
         // while pairing this is saved at the end
         Modes::saveHeader();
@@ -816,6 +1106,16 @@ void GroupSync::handlePacket(const Received &rx)
         DEBUG_LOGF("[sync] command %u seq:%u heard by every guest", m_cmdPacket.command, m_cmdPacket.seq);
       }
 #endif
+    }
+    break;
+  case PACKET_MODES:
+    if (m_groupId && p.groupId == m_groupId) {
+      handleModes(p);
+    }
+    break;
+  case PACKET_MODES_ACK:
+    if (m_groupId && p.groupId == m_groupId) {
+      handleModesAck(p);
     }
     break;
   default:
@@ -914,6 +1214,10 @@ void GroupSync::finishPairing(bool celebrate)
   // the modes must be loaded first or the header saves zero modes
   Modes::load();
   Modes::saveHeader();
+  if (m_index == 0) {
+    // check that every guest has the modes, only if the editor has saved any
+    m_needModes = guestBits();
+  }
   DEBUG_LOGF("[sync] paired: group %08lx index %u of %u", (unsigned long)m_groupId, m_index, m_groupSize);
 }
 
@@ -924,6 +1228,8 @@ void GroupSync::becomeHost()
   } while (!m_groupId);
   m_index = 0;
   m_rejoin = false;
+  // the guests keep their own modes until the editor saves some
+  holdModes();
   memset(m_members, 0, sizeof(m_members));
   m_members[0] = m_deviceId;
   m_active = 0;
@@ -1119,7 +1425,7 @@ void GroupSync::initPacket(Packet &p, PacketType type)
 
 void GroupSync::send(const Packet &p)
 {
-  esp_err_t err = esp_now_send(s_broadcastAddr, (const uint8_t *)&p, sizeof(p));
+  esp_err_t err = esp_now_send(s_broadcastAddr, (const uint8_t *)&p, packetSize(p.type));
 #if LOGGING_LEVEL > 2
   if (err == ESP_OK) {
     m_statSent++;

@@ -42,6 +42,7 @@ private:
   void sendCurModeVL();
   void listenModeVL();
   ReturnCode sendBrightness();
+  ReturnCode sendNumDevices();
   ReturnCode receiveBuffer(ByteStream &buffer);
   ReturnCode receiveModes();
   ReturnCode receiveModeCount();
@@ -120,6 +121,9 @@ private:
     // set behaviour
     STATE_SET_BEHAVIOUR,
     STATE_SET_BEHAVIOUR_RECEIVE,
+
+    // get the number of linked devices
+    STATE_GET_NUM_DEVICES,
   };
 
   struct CommandState

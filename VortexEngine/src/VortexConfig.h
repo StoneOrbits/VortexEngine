@@ -383,7 +383,7 @@
 //
 // The most devices in one group including the host, the host tracks which
 // guests answered with one bit each so this can't be more than 16
-#define GROUP_SYNC_MAX_DEVICES      16
+#define GROUP_SYNC_MAX_DEVICES      10
 
 // Group Sync Reset Time
 //
@@ -667,13 +667,17 @@
 // set behaviours
 #define EDITOR_VERB_SET_BEHAVIOUR         "O"
 
+// get the number of devices linked with group sync (P to R are used by the
+// chromadeck)
+#define EDITOR_VERB_GET_NUM_DEVICES       "S"
+
 // ===================================================================
 //  Manually Configured Sizes
 //
 //  These are the various storage space constants of the vortex device
 
 // maximum size of a mode here
-#define MAX_MODE_SIZE 512
+#define MAX_MODE_SIZE 1024
 
 // the number of storage slots for modes, add 1 for the header
 #define NUM_MODE_SLOTS (MAX_MODES + 1)

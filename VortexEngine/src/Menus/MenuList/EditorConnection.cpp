@@ -8,6 +8,7 @@
 #include "../../Wireless/VLSender.h"
 #include "../../Wireless/VLReceiver.h"
 #include "../../Wireless/Bluetooth.h"
+#include "../../Wireless/GroupSync.h"
 #include "../../Time/TimeControl.h"
 #include "../../Time/Timings.h"
 #include "../../Colors/Colorset.h"
@@ -119,6 +120,7 @@ const EditorConnection::CommandState EditorConnection::commands[] = {
   { EDITOR_VERB_SET_GLOBAL_BRIGHTNESS, STATE_SET_GLOBAL_BRIGHTNESS },
   { EDITOR_VERB_GET_GLOBAL_BRIGHTNESS, STATE_GET_GLOBAL_BRIGHTNESS },
   { EDITOR_VERB_SET_BEHAVIOUR, STATE_SET_BEHAVIOUR },
+  { EDITOR_VERB_GET_NUM_DEVICES, STATE_GET_NUM_DEVICES },
 };
 #define NUM_COMMANDS (sizeof(commands) / sizeof(commands[0]))
 
@@ -365,6 +367,8 @@ void EditorConnection::handleState()
       // just wait
       break;
     }
+    // the linked devices shouldn't get a half finished list
+    GroupSync::holdModes();
     // clear modes and start receiving
     Modes::clearModes();
     // write out an ack
@@ -388,6 +392,12 @@ void EditorConnection::handleState()
     }
     break;
   case STATE_PUSH_EACH_MODE_DONE:
+    // the new list could be shorter
+    if (Modes::curModeIndex() >= Modes::numModes()) {
+      Modes::setCurMode(0);
+    }
+    // send the new modes to the linked devices too
+    GroupSync::shareModes();
     // save the new modes
     Modes::saveStorage();
     // did originally receive/send a DONE message here but it wasn't working
@@ -431,6 +441,13 @@ void EditorConnection::handleState()
     }
     m_state = STATE_IDLE;
     break;
+
+  // -------------------------------
+  //  Get Number of Linked Devices
+  case STATE_GET_NUM_DEVICES:
+    sendNumDevices();
+    m_state = STATE_IDLE;
+    break;
   }
 }
 
@@ -457,7 +474,8 @@ void EditorConnection::showEditor()
 
 void EditorConnection::receiveData()
 {
-  if (m_receiveBuffer.size() >= 512) {
+  // there must be room for a whole mode or it would never finish arriving
+  if (m_receiveBuffer.size() >= (MAX_MODE_SIZE * 2)) {
     return;
   }
   // Otherwise, read more from Serial
@@ -517,6 +535,16 @@ ReturnCode EditorConnection::sendBrightness()
   return RV_OK;
 }
 
+ReturnCode EditorConnection::sendNumDevices()
+{
+  ByteStream devicesBuf;
+  if (!devicesBuf.serialize8(GroupSync::numDevices())) {
+    return RV_FAIL;
+  }
+  writeData(devicesBuf);
+  return RV_OK;
+}
+
 ReturnCode EditorConnection::receiveBuffer(ByteStream &buffer)
 {
   // need at least the buffer size first
@@ -563,7 +591,13 @@ ReturnCode EditorConnection::receiveModes()
   if (m_rv != RV_OK) {
     return m_rv;
   }
-  if (!Modes::loadFromBuffer(buf) || !Modes::saveStorage()) {
+  GroupSync::holdModes();
+  if (!Modes::loadFromBuffer(buf)) {
+    return RV_FAIL;
+  }
+  // send the new modes to the linked devices too
+  GroupSync::shareModes();
+  if (!Modes::saveStorage()) {
     return RV_FAIL;
   }
   return RV_OK;

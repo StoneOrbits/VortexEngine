@@ -14,7 +14,7 @@ enum LedPos : uint8_t
 
   // LED constants for each led
   //
-  // NOTE: the axon only has 2 leds but it plays modes on 10 so a group of
+  // NOTE: the axon only has 2 leds but it plays modes on 20 so a group of
   //       devices can each show a slice of the whole picture, see the group
   //       sync settings in VortexConfig.h
   LED_0 = LED_FIRST,
@@ -27,6 +27,16 @@ enum LedPos : uint8_t
   LED_7,
   LED_8,
   LED_9,
+  LED_10,
+  LED_11,
+  LED_12,
+  LED_13,
+  LED_14,
+  LED_15,
+  LED_16,
+  LED_17,
+  LED_18,
+  LED_19,
 
   // the number of entries above
   LED_COUNT,
@@ -77,6 +87,11 @@ enum Pair : uint8_t
   PAIR_2,
   PAIR_3,
   PAIR_4,
+  PAIR_5,
+  PAIR_6,
+  PAIR_7,
+  PAIR_8,
+  PAIR_9,
 
   PAIR_COUNT,
   PAIR_LAST = (PAIR_COUNT - 1),
@@ -157,11 +172,11 @@ inline LedPos ledmapGetNextLed(LedMap map, LedPos pos)
 #define MAP_PAIR_ODDS (((1 << LED_COUNT) - 1) & 0xAAAAAAAA)
 
 // Some preset bitmaps for pair groupings
-#define MAP_PAIR_ODD_EVENS (MAP_PAIR_EVEN(PAIR_0) | MAP_PAIR_EVEN(PAIR_2) | MAP_PAIR_EVEN(PAIR_4))
-#define MAP_PAIR_ODD_ODDS (MAP_PAIR_ODD(PAIR_0) | MAP_PAIR_ODD(PAIR_2) | MAP_PAIR_ODD(PAIR_4))
+#define MAP_PAIR_ODD_EVENS (MAP_PAIR_EVEN(PAIR_0) | MAP_PAIR_EVEN(PAIR_2) | MAP_PAIR_EVEN(PAIR_4) | MAP_PAIR_EVEN(PAIR_6) | MAP_PAIR_EVEN(PAIR_8))
+#define MAP_PAIR_ODD_ODDS (MAP_PAIR_ODD(PAIR_0) | MAP_PAIR_ODD(PAIR_2) | MAP_PAIR_ODD(PAIR_4) | MAP_PAIR_ODD(PAIR_6) | MAP_PAIR_ODD(PAIR_8))
 
-#define MAP_PAIR_EVEN_EVENS (MAP_PAIR_EVEN(PAIR_3) | MAP_PAIR_EVEN(PAIR_1))
-#define MAP_PAIR_EVEN_ODDS (MAP_PAIR_ODD(PAIR_3) | MAP_PAIR_ODD(PAIR_1))
+#define MAP_PAIR_EVEN_EVENS (MAP_PAIR_EVEN(PAIR_1) | MAP_PAIR_EVEN(PAIR_3) | MAP_PAIR_EVEN(PAIR_5) | MAP_PAIR_EVEN(PAIR_7) | MAP_PAIR_EVEN(PAIR_9))
+#define MAP_PAIR_EVEN_ODDS (MAP_PAIR_ODD(PAIR_1) | MAP_PAIR_ODD(PAIR_3) | MAP_PAIR_ODD(PAIR_5) | MAP_PAIR_ODD(PAIR_7) | MAP_PAIR_ODD(PAIR_9))
 
 // set a single led
 inline void ledmapSetLed(LedMap &map, LedPos pos)
